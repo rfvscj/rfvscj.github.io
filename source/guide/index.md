@@ -109,7 +109,7 @@ published: true
 - AI Infra 导读地图：`source/start/index.md`
 - About 页面正文：`source/about/index.md`
 - 文章脚手架：`scaffolds/infra.md`、`scaffolds/post.md`
-- 博客管理与笔记沉淀 Skill：`.codex/skills/blog-manager/`（同步镜像于 `.agents/skills/`、`.claude/skills/`）、`.codex/skills/blog-note-curator/`
+- 博客管理与共创 Skill：`.codex/skills/blog-manager/`（同步镜像于 `.agents/skills/`、`.claude/skills/`）
 
 ## 视觉、Banner 与看板娘维护
 
@@ -121,11 +121,11 @@ published: true
 
 ## 引导式学习与逐段落盘工作流
 
-技术对话默认采用**短步引导式学习（Guided Learning）**，且博客只收录**本人推演消化并明确确认**的内容，禁止 AI 一次性倾倒长文或擅自改写 `source/_posts/`：
+全程使用**中文交互**，技术探讨默认采用**短步引导式学习（Guided Learning）**，且博客只收录**本人推演消化并明确确认**的内容，禁止 AI 一次性倾倒长文或擅自改写 `source/_posts/`：
 
 1. **短回合启发对聊**：每次对话聚焦单一机制或定量小账（100～250 字量级），通过追问、估算或方案二选一在交互中把底层逻辑推演透；准备成文前先查重并对齐 3～5 节脉络：
    ```bash
-   python3 .codex/skills/blog-note-curator/scripts/find_related_posts.py "问题或拟定标题"
+   python3 .codex/skills/blog-manager/scripts/find_related_posts.py "问题或拟定标题"
    ```
 2. **逐段预览、确认才落盘**：聊透一小节后，AI 仅提炼展示**当前这一小节**（约 200～500 字，或单张图/单个交互组件）；经明确确认后才写入草稿文件（保持 `published: false`），再进入下一小节引导。
 3. **完稿显式发布**：全部小节确认拼齐、补好 `excerpt` 并验证构建后，再确认改为 `published: true` 上线。

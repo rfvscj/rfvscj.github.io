@@ -1,72 +1,52 @@
-# Project Map
+# Project Map & AI Infra Taxonomy
 
-## Purpose
+## Purpose & Stack
 
-This repository is a personal technical blog built with `Hexo 8 + Fluid`, dedicated to **AI Infra System Architecture** with a primary focus on **LLM Inference Frameworks & Scheduling** (connecting workload characteristics, request/KV scheduling, GPU/DCU kernels, distributed communication, and performance methodology).
+Personal technical blog (`Hexo 8 + Fluid 1.9`, deployed to GitHub Pages `gh-pages` branch at `https://rfvscj.github.io`), dedicated to **AI Infra System Architecture** with a primary focus on **LLM Inference Frameworks & Scheduling**. All user interaction is conducted in **Chinese**.
 
-## Core Stack
+## Key Entry Files
 
-- Static site generator: `Hexo` 8.x
-- Theme: `Fluid` 1.9.x
-- Package manager: `npm`
-- Deployment target: GitHub Pages (`gh-pages` branch, plus `.github/workflows/pages.yml`)
+- `_config.yml`: Site metadata, `:year/:month/:hash.html` permalinks, `default_category: 推理调度与引擎`, `auto_category` (`depth: 1`), `mermaid.enable: false` (disables legacy conflicting plugin), `gh-pages` deploy config.
+- `_config.fluid.yml`: Navbar (`首页 / 导读 / 专题 / 文章 / 维护 / 关于`), banners, slogan, TOC (`collapseDepth: 1`), `category_bar`, native Mermaid/MathJax, dark mode, `/css/custom-theme.css`.
+- `source/css/custom-theme.css`: Unified typography across `.post-content`, `.page-content`, `.about-content`, plus dark-mode-adaptive hybrid component tokens (`--ai-card-bg`, `--ai-card-surface`, `--ai-card-border`, `--ai-text-primary`, `--ai-text-secondary`, `--ai-accent`) and `.ai-widget` / `.ai-svg-card` containers.
+- `scripts/resolve-post-links.js`: Resolves Obsidian/relative post filename links (`[Title](Other-Post)`) to `:year/:month/:hash.html` at build time.
+- `scripts/ensure-pillar-categories.js`: Guarantees valid Fluid category pages for all 5 core AI Infra categories even when a category has 0 published posts.
+- `scaffolds/infra.md` & `scaffolds/post.md`: Post templates (`npx hexo new infra "Title"` includes quantitative bottleneck table and Mermaid block).
+- `source/start/index.md` (`/start/`), `source/about/index.md` (`/about/`), `source/guide/index.md` (`/guide/`).
+- `.codex/skills/blog-manager/scripts/find_related_posts.py`: Duplicate/related post search helper (mirrored in `.agents` and `.claude`).
 
-## High-Value Files
+## 5-Layer AI Infra Taxonomy (`source/_posts/<Category>/`)
 
-- `_config.yml`
-  Site metadata, URL, `:year/:month/:hash.html` permalink rules, `default_category: 推理调度与引擎`, `auto_category` (`depth: 1`), `mermaid.enable: false` (disables legacy filter conflict), and deploy settings.
-- `_config.fluid.yml`
-  Fluid configuration: navbar (`首页 / 导读 / 专题 / 文章 / 维护 / 关于`), banners, slogan, TOC (`collapseDepth: 1`), `category_bar`, native Mermaid/MathJax, dark mode, and `/css/custom-theme.css`.
-- `scaffolds/infra.md` & `scaffolds/post.md`
-  Post templates (`npx hexo new infra "Title"` provides a structured AI Infra systems deep-dive skeleton with quantitative bottleneck table and Mermaid block; `post.md` is the minimal default).
-- `scripts/resolve-post-links.js`
-  Build-time Hexo `after_post_render` filter that resolves Obsidian/relative post filename links (e.g. `[2. 内存模型与优化](CUDA教程-2-内存模型与优化)`) into real `:year/:month/:hash.html` URLs.
-- `scripts/ensure-pillar-categories.js`
-  Hexo generator ensuring all 5 core AI Infra category URLs (`/categories/<pillar>/`) render valid Fluid category pages even when a pillar currently has 0 published posts.
-- `scripts/yaml-charset.js`
-  Dev server middleware setting UTF-8 charset on `.yaml`/`.yml` assets.
-- `source/css/custom-theme.css`
-  Unified visual & technical typography layer across `.post-content`, `.page-content`, and `.about-content` (monospace ASCII diagram alignment, systems comparison tables, callouts, inline code badges, and dark-mode-safe Mermaid diagram containers).
-- `source/start/index.md`
-  Public architectural reading guide (`/start/`) presenting the 5-layer AI Infra stack and symptom-driven reading paths without brittle manual article lists.
-- `source/about/index.md`
-  About page body copy (`/about/`).
-- `source/guide/index.md`
-  In-site maintenance contract (`/guide/`).
+Folder name under `source/_posts/` maps 1:1 to `categories`:
 
-## Content Layout & 5-Layer AI Infra Taxonomy
+1. `推理调度与引擎` *(Core Focus)*: Request state machines, Continuous Batching, Chunked Prefill, PagedAttention / RadixAttention KV Cache pools, prefix reuse, tiered offloading, Prefill-Decode (PD) disaggregation, KV-aware & SLO routing, Speculative Decoding scheduling, vLLM / SGLang / TensorRT-LLM / Mooncake / Dynamo internals.
+   - Anchor: `现代LLM推理系统与调度架构全景.md` (pinned, includes hybrid Roofline & KV interactive sandbox).
+2. `算子与GPU体系`: GPU/DCU microarchitecture, memory hierarchy, CUDA / Triton / CuTe kernels, FlashAttention / FlashInfer / GroupGEMM, FP8/INT4 quantization kernels, CUDA Graph & CPU launch overhead elimination.
+   - Anchor: `CUDA教程-1-GPU架构与编程模型.md` .. `CUDA教程-5-经典算子阅读修改.md`.
+3. `分布式与集群系统`: TP / PP / EP (MoE expert parallelism) / DP-Attention, NVLink / PCIe / RDMA (IB / RoCEv2), NCCL / NVSHMEM, cross-node KV transfer engines, Kubernetes / Ray cluster scheduling & fault tolerance.
+4. `模型架构与演进`: Infra-centric analysis of model structures shifting compute/memory/communication bottlenecks — MHA/GQA/MLA, Linear/Hybrid Attention, MoE routing & load balance, Pre-LN/RMSNorm stability (`pre-ln-vs-post-ln.md`), long-context / Agent operational intensity.
+5. `工程效能与思考`: Nsight Systems/Compute profiling methodology, Roofline & Goodput benchmarking, Token TCO economics, architectural retrospectives, and durable engineering judgment.
+6. `历史归档` *(Unpublished Archive)*: Legacy pre-pivot notes kept strictly at `published: false` (never rendered publicly).
 
-`source/_posts/` uses top-level folders mapped 1:1 to `categories` via `hexo-auto-category`:
+## Post Front Matter & Authoring Conventions
 
-1. `推理调度与引擎/` *(Core Pillar)* — Request state machines, Continuous Batching, Chunked Prefill, PagedAttention / RadixAttention KV Cache pools, tiered offloading, Prefill-Decode (PD) disaggregation, KV-aware & SLO routing, Speculative Decoding scheduling, vLLM / SGLang / TensorRT-LLM / Mooncake / Dynamo internals.
-2. `算子与GPU体系/` — GPU/DCU microarchitecture, memory hierarchy, CUDA / Triton / CuTe kernels (houses the 5-part `CUDA编程教程` series), FlashAttention / FlashInfer, FP8/INT4 quantization kernels, CUDA Graph & CPU launch overhead elimination.
-3. `分布式与集群系统/` — TP / PP / EP (MoE expert parallelism) / DP-Attention, NVLink / PCIe / RDMA (IB / RoCEv2), NCCL / NVSHMEM, cross-node KV transfer engines, Kubernetes / Ray cluster scheduling & fault tolerance.
-4. `模型架构与演进/` — Infra-centric workload analysis: MHA/GQA/MLA KV compression, MoE routing & communication imbalance, Pre-LN/RMSNorm stability (`pre-ln-vs-post-ln.md`), long-context / multimodal / Agent operational intensity.
-5. `工程效能与思考/` — Nsight Systems/Compute profiling methodology, Roofline & Goodput benchmarking, Token TCO modeling, architectural trade-offs, and long-term engineering judgment.
-6. `历史归档/` *(Unpublished Archive)* — Legacy off-topic or pre-pivot notes (CV/autonomous driving, basic algorithm drills, misc tool memos) preserved with `published: false` so they never appear on public pages or search indexes.
-
-## Site Identity & Aesthetic Boundaries
-
-- Site title: `叔莫少州令`
-- Slogan direction: AI Infra system architecture, LLM inference engine scheduling, KV Cache, and distributed execution
-- Personal visual flavor preserved by design: existing `source/img/bg0.png`..`bg6.png` banners and CDN Live2D widget in `themes/fluid/layout/layout.ejs` remain intact; visual polish focuses on clean technical typography, diagrams, tables, and low-noise homepage curation.
-- Language / Timezone / URL: `zh-CN`, `Asia/Shanghai`, `https://rfvscj.github.io`
-
-## Operational Commands
-
-```bash
-npm install
-npm run clean
-npm run build
-npm run server
-npm run deploy
+```yaml
+---
+title: 文章标题
+date: YYYY-MM-DD HH:mm:ss
+updated:
+categories:
+  - 推理调度与引擎
+tags:
+  - LLM推理
+index_img:
+excerpt: 一句话说明系统问题、约束指标与核心结论（40~80 字）。
+mermaid: false
+category_bar: false
+published: false
+---
 ```
 
-## Durable Maintenance Conventions
-
-- Standard post front matter fields: `title`, `date`, `updated`, `categories` (single pillar matching folder), `tags`, `index_img`, `excerpt` (hand-written), `mermaid` (`true` when using ` ```mermaid `), `category_bar` (`true` for series/core posts), optional `sticky`, and `published` (`true`/`false`).
-- **Guided-learning & confirmed section-by-section co-authoring**: Technical discussions default to short, Socratic guided-learning turns (100–250 words + one active reasoning/estimation question) rather than long lectures; only content worked through and explicitly confirmed by the user is written to `source/_posts/`, one digestible section at a time with `published: false` until final sign-off (see `blog-note-curator`).
-- **Hybrid Markdown + Embedded HTML/SVG/JS standard**: Use Markdown as the primary document format, and embed custom `<svg>` architecture/timeline diagrams (`.ai-svg-card`) or interactive quantitative simulators (`.ai-widget`, see `现代LLM推理系统与调度架构全景.md`) wrapped in `{% raw %} ... {% endraw %}` using the `--ai-card-bg`, `--ai-card-surface`, `--ai-card-border`, `--ai-text-primary`, `--ai-text-secondary`, and `--ai-accent` variables defined in `source/css/custom-theme.css`. For standalone full-screen lab tools bypassing Fluid's layout, place `.html` files under `source/labs/` with `layout: false`.
-- Use `published: false` as the sole hiding mechanism (no `notshow`, no new `hide`).
-- Keep `/start/` at the architectural layer/category level; never turn `/start/` or `/about/` into a hand-maintained post index.
-- Whenever taxonomy or maintenance rules change, synchronize `.codex/skills/`, `.agents/skills/`, and `.claude/skills/` copies of `blog-manager` and `blog-note-curator`.
+- **Tone**: Direct, quantitative Chinese systems-engineering prose (Compute / HBM / Interconnect / CPU control-plane numbers first, zero filler).
+- **Hiding**: Use `published: false` exclusively (no `notshow`, no `hide`).
+- **Standalone Labs**: Full-screen HTML tools bypassing Fluid layout go under `source/labs/*.html` with `layout: false`.
