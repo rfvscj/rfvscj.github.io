@@ -119,16 +119,16 @@ published: true
 - **调整代码、表格、架构图与暗色排版**：编辑 `source/css/custom-theme.css`（统一覆盖 `.post-content`、`.page-content` 与 `.about-content`）。
 - **Live2D 看板娘开关**：通过 CDN 脚本注入于 `themes/fluid/layout/layout.ejs`（`https://fastly.jsdelivr.net/npm/live2d-widgets@1.0.0/dist/autoload.js`），如需关闭或锁版本直接编辑该行即可，不使用本地 git submodule。
 
-## 对话共创与逐段落盘工作流
+## 引导式学习与逐段落盘工作流
 
-博客只收录**本人已消化并明确确认**的理解，禁止 AI 在回答问题后擅自把未经审阅的大段回复直接写入 `source/_posts/`：
+技术对话默认采用**短步引导式学习（Guided Learning）**，且博客只收录**本人推演消化并明确确认**的内容，禁止 AI 一次性倾倒长文或擅自改写 `source/_posts/`：
 
-1. **先查重对齐大纲**：准备沉淀文章前，先用查重脚本检索现有文章（含草稿），优先增补同主题旧文；新开文章先对齐 3～5 个小节脉络：
+1. **短回合启发对聊**：每次对话聚焦单一机制或定量小账（100～250 字量级），通过追问、估算或方案二选一在交互中把底层逻辑推演透；准备成文前先查重并对齐 3～5 节脉络：
    ```bash
    python3 .codex/skills/blog-note-curator/scripts/find_related_posts.py "问题或拟定标题"
    ```
-2. **逐段预览、确认才落盘**：鉴于单轮阅读注意力有限，每次只聚焦讨论并预览**当前一小节**（约 200～500 字，或单张图/单个交互组件）；经明确确认或修正后，AI 才将该小节写入对应专题文件（连载期间保持 `published: false`）。
-3. **完稿显式发布**：待全部小节逐段确认拼齐、补好手写 `excerpt` 并验证构建后，再由本人确认改为 `published: true` 上线。
+2. **逐段预览、确认才落盘**：聊透一小节后，AI 仅提炼展示**当前这一小节**（约 200～500 字，或单张图/单个交互组件）；经明确确认后才写入草稿文件（保持 `published: false`），再进入下一小节引导。
+3. **完稿显式发布**：全部小节确认拼齐、补好 `excerpt` 并验证构建后，再确认改为 `published: true` 上线。
 
 ## 构建与发布
 

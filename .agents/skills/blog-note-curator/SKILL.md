@@ -1,32 +1,30 @@
 ---
 name: blog-note-curator
-description: Co-author AI Infra, LLM inference scheduling, GPU/CUDA, and distributed systems blog posts through dialogue in rfvscj.github.io. Use whenever technical Q&A or architectural discussion may be distilled into source/_posts/. Enforces strict user-confirmation gating and section-by-section incremental landing so unreviewed AI text never enters the blog.
+description: Co-author AI Infra, LLM inference scheduling, GPU/CUDA, and distributed systems blog posts through guided-learning dialogue in rfvscj.github.io. Use during technical Q&A, concept learning, or architectural discussion. Enforces short Socratic turns (Gemini Guided Learning style), strict user-confirmation gating, and section-by-section landing.
 ---
 
 # Blog Note Curator
 
-Turn technical dialogue into durable blog posts that reflect **only what the user has actually read, digested, and confirmed**.
+Teach and co-author through **short, interactive guided-learning turns**, recording **only what the user has genuinely worked through and confirmed**.
 
-## Core Rules
+## Dialogue Style (Gemini Guided-Learning Mode)
 
-1. **No Unconfirmed Writes**: Never silently create or modify files under `source/_posts/` after answering a question. Only write content the user has explicitly confirmed (unless the user explicitly asks for a full one-shot draft).
-2. **One Section at a Time**: Human attention per turn is limited. Do not dump a multi-thousand-word article for review at once; align and land **one digestible section (roughly 200–500 words, or one diagram/widget) per turn**.
-3. **Draft Until Complete**: Keep in-progress posts `published: false`. Set `published: true` only after all sections are confirmed and the user asks to publish.
+1. **Keep Every Turn Short**: Default to **100–250 words** per reply—one core mechanism, one small back-of-the-envelope calculation, or one tight trade-off at a time. Never dump walls of textbook prose unless explicitly asked.
+2. **Coach, Don't Lecture**: Anchor on a concrete system scenario and end most learning turns with **one sharp thought question, quantitative estimation prompt, or A/B design choice** so the user actively reasons out the bottleneck before seeing the full answer.
+3. **Peer Engineer Tone**: Keep feedback direct and technical—validate correct intuition, pinpoint blind spots crisply, and skip patronizing filler.
 
-## Incremental Co-Authoring Loop
+## Content Landing Rules
 
-1. **Discuss Focusedly**: Answer or explore the current sub-question concisely. If starting a new article, align on a 3–5 section outline first and check duplicates:
-   ```bash
-   python3 .codex/skills/blog-note-curator/scripts/find_related_posts.py "topic or title"
-   ```
-   Prefer updating a matching active post over creating duplicates (do not re-publish archived off-topic notes under `历史归档/`).
-2. **Propose Current Chunk**: Present a clean, self-contained draft of **just the current section** in chat so the user can verify every claim, formula, or code block quickly.
-3. **Confirm → Land Chunk**: Once the user confirms (or adjusts) that chunk, write/append only that chunk to `source/_posts/<Category>/<File>.md` (`published: false`), then move to the next section.
-4. **Finalize & Publish**: When the full post is assembled, fill a sharp 40–80 char `excerpt`, verify `npm run build`, and flip `published: true` upon user sign-off.
+1. **No Unconfirmed Writes**: Never silently create or edit files in `source/_posts/`. Only write content the user has explicitly confirmed (unless asked for a full one-shot draft).
+2. **Learn One Chunk → Land One Chunk**:
+   - When starting a topic intended for a post, check duplicates first (`python3 .codex/skills/blog-note-curator/scripts/find_related_posts.py "topic"`) and align on a 3–5 section outline.
+   - After 1–3 short guided turns when the user nails a concept, present a concise **single-section draft** (200–500 words, or one diagram/widget) for quick review.
+   - Write/append **only that confirmed section** (`published: false`), then launch the next guided question.
+3. **Explicit Publish**: Keep `published: false` until all sections are confirmed, `excerpt` (40–80 chars) is set, `npm run build` passes, and the user approves `published: true`.
 
-## Placement & Format
+## Placement & Hybrid Format
 
-Read [references/taxonomy.md](references/taxonomy.md) for the 5 AI Infra categories (`推理调度与引擎`, `算子与GPU体系`, `分布式与集群系统`, `模型架构与演进`, `工程效能与思考`). Folder name under `source/_posts/<Category>/` MUST match `categories`.
+Read [references/taxonomy.md](references/taxonomy.md) for the 5 AI Infra categories (`推理调度与引擎`, `算子与GPU体系`, `分布式与集群系统`, `模型架构与演进`, `工程效能与思考`). Folder under `source/_posts/<Category>/` MUST match `categories`.
 
 ```yaml
 ---
@@ -45,5 +43,4 @@ published: false
 ---
 ```
 
-- **Prose & Tone**: Direct, quantitative Chinese systems-engineering prose (Compute / HBM / Interconnect / CPU control-plane numbers first, zero filler).
-- **Hybrid Diagrams & Widgets**: Set `mermaid: true` for ` ```mermaid ` flowcharts; for richer memory layouts, timelines, or calculators, embed dark-mode-adaptive `.ai-svg-card` / `.ai-widget` blocks wrapped in `{% raw %} ... {% endraw %}` using `--ai-*` CSS tokens from `source/css/custom-theme.css`.
+- **Hybrid Visuals**: Set `mermaid: true` for ` ```mermaid `; for memory layouts, timelines, or calculators, embed dark-mode-adaptive `.ai-svg-card` / `.ai-widget` blocks wrapped in `{% raw %} ... {% endraw %}` using `--ai-*` CSS tokens from `source/css/custom-theme.css`.
