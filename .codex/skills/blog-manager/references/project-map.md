@@ -65,7 +65,8 @@ npm run deploy
 ## Durable Maintenance Conventions
 
 - Standard post front matter fields: `title`, `date`, `updated`, `categories` (single pillar matching folder), `tags`, `index_img`, `excerpt` (hand-written), `mermaid` (`true` when using ` ```mermaid `), `category_bar` (`true` for series/core posts), optional `sticky`, and `published` (`true`/`false`).
+- **Confirmed section-by-section co-authoring**: Articles distilled from user–AI dialogue only record content the user has read and explicitly confirmed; propose and land **one digestible section per turn** with `published: false` until final sign-off (see `blog-note-curator`).
 - **Hybrid Markdown + Embedded HTML/SVG/JS standard**: Use Markdown as the primary document format, and embed custom `<svg>` architecture/timeline diagrams (`.ai-svg-card`) or interactive quantitative simulators (`.ai-widget`, see `现代LLM推理系统与调度架构全景.md`) wrapped in `{% raw %} ... {% endraw %}` using the `--ai-card-bg`, `--ai-card-surface`, `--ai-card-border`, `--ai-text-primary`, `--ai-text-secondary`, and `--ai-accent` variables defined in `source/css/custom-theme.css`. For standalone full-screen lab tools bypassing Fluid's layout, place `.html` files under `source/labs/` with `layout: false`.
 - Use `published: false` as the sole hiding mechanism (no `notshow`, no new `hide`).
 - Keep `/start/` at the architectural layer/category level; never turn `/start/` or `/about/` into a hand-maintained post index.
-- Whenever taxonomy or maintenance rules change, synchronize `.codex/skills/blog-manager/`, `.agents/skills/blog-manager/`, `.claude/skills/blog-manager/`, and `.codex/skills/blog-note-curator/`.
+- Whenever taxonomy or maintenance rules change, synchronize `.codex/skills/`, `.agents/skills/`, and `.claude/skills/` copies of `blog-manager` and `blog-note-curator`.

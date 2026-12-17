@@ -1,61 +1,32 @@
 ---
 name: blog-note-curator
-description: Answer AI Infra, LLM inference scheduling, GPU/CUDA, and distributed systems questions in rfvscj.github.io and maintain durable blog notes afterward. Use when the user asks a technical question, debugging question, architecture/scheduling trade-off, kernel optimization, or project maintenance question in this blog repository and the answer may be worth preserving as a post under source/_posts/. First answer the user directly, then decide whether to create a new note, update an existing related note, or skip note maintenance. Avoid duplicate notes by checking existing posts before writing.
+description: Co-author AI Infra, LLM inference scheduling, GPU/CUDA, and distributed systems blog posts through dialogue in rfvscj.github.io. Use whenever technical Q&A or architectural discussion may be distilled into source/_posts/. Enforces strict user-confirmation gating and section-by-section incremental landing so unreviewed AI text never enters the blog.
 ---
 
 # Blog Note Curator
 
-Use this skill after answering the user's technical question. The goal is to opportunistically turn reusable AI Infra engineering knowledge into blog notes without interrupting the main response.
+Turn technical dialogue into durable blog posts that reflect **only what the user has actually read, digested, and confirmed**.
 
-## Workflow
+## Core Rules
 
-1. Answer the user's question first.
-2. Decide whether note maintenance is warranted (prioritize topics aligned with the blog's **AI Infra System Architecture & LLM Inference Scheduling** focus).
-3. Check existing posts (including `published: false` drafts) for related notes before creating anything.
-4. Update the best existing note when it covers the same concept or workflow.
-5. Create a new post only when no existing note is a good home.
-6. Keep newly captured drafts `published: false` unless the note is already coherent, quantitative, and complete enough for the public blog.
+1. **No Unconfirmed Writes**: Never silently create or modify files under `source/_posts/` after answering a question. Only write content the user has explicitly confirmed (unless the user explicitly asks for a full one-shot draft).
+2. **One Section at a Time**: Human attention per turn is limited. Do not dump a multi-thousand-word article for review at once; align and land **one digestible section (roughly 200–500 words, or one diagram/widget) per turn**.
+3. **Draft Until Complete**: Keep in-progress posts `published: false`. Set `published: true` only after all sections are confirmed and the user asks to publish.
 
-## When To Maintain Notes
+## Incremental Co-Authoring Loop
 
-Maintain a note when the answer contains durable AI Infra / systems knowledge, such as:
+1. **Discuss Focusedly**: Answer or explore the current sub-question concisely. If starting a new article, align on a 3–5 section outline first and check duplicates:
+   ```bash
+   python3 .codex/skills/blog-note-curator/scripts/find_related_posts.py "topic or title"
+   ```
+   Prefer updating a matching active post over creating duplicates (do not re-publish archived off-topic notes under `历史归档/`).
+2. **Propose Current Chunk**: Present a clean, self-contained draft of **just the current section** in chat so the user can verify every claim, formula, or code block quickly.
+3. **Confirm → Land Chunk**: Once the user confirms (or adjusts) that chunk, write/append only that chunk to `source/_posts/<Category>/<File>.md` (`published: false`), then move to the next section.
+4. **Finalize & Publish**: When the full post is assembled, fill a sharp 40–80 char `excerpt`, verify `npm run build`, and flip `published: true` upon user sign-off.
 
-- an LLM inference scheduling, KV Cache, or PD disaggregation mechanism analysis
-- a Roofline / memory / bandwidth / latency bottleneck calculation
-- a CUDA / Triton / GPU profiling or debugging pattern likely to recur
-- a distributed communication (NCCL / RDMA / TP / EP) or cluster orchestration workflow
-- an Infra-centric model architecture comparison (GQA / MLA / MoE / long context)
-- a blog/project maintenance convention
+## Placement & Format
 
-Skip note maintenance when the request is:
-
-- a one-off command result or status check
-- purely conversational or off-topic from AI Infra & engineering methodology
-- too narrow to be useful later
-- sensitive, private, or unsuitable for publishing
-- already fully covered by an existing note and no meaningful update is needed
-
-## Duplicate Check
-
-Run the helper before editing posts:
-
-```bash
-python3 .codex/skills/blog-note-curator/scripts/find_related_posts.py "question or proposed title"
-```
-
-Use the output as a starting point, then read the top candidates before deciding. Note that `published: false` posts under `source/_posts/历史归档/` are legacy archived notes — do not re-publish off-topic legacy notes onto the homepage unless explicitly asked.
-
-## Placement
-
-Read [references/taxonomy.md](references/taxonomy.md) when choosing one of the 5 AI Infra categories, title, tags, or publication status.
-
-Default target root:
-
-```text
-source/_posts/<Category>/
-```
-
-Because `hexo-auto-category` (`depth: 1`) derives `categories` from the top-level folder under `source/_posts/`, the folder name and front matter `categories` MUST match:
+Read [references/taxonomy.md](references/taxonomy.md) for the 5 AI Infra categories (`推理调度与引擎`, `算子与GPU体系`, `分布式与集群系统`, `模型架构与演进`, `工程效能与思考`). Folder name under `source/_posts/<Category>/` MUST match `categories`.
 
 ```yaml
 ---
@@ -67,21 +38,12 @@ categories:
 tags:
   - LLM推理
 index_img:
-excerpt: 一句话说明本文界定的系统问题、核心约束指标与关键结论，控制在 40 到 80 个字。
+excerpt: 一句话说明系统问题、约束指标与核心结论（40~80 字）。
 mermaid: false
 category_bar: false
 published: false
 ---
 ```
 
-Set `mermaid: true` whenever the post includes ` ```mermaid ` diagrams. When updating a post substantially, set `updated` to the current local time in `Asia/Shanghai` without changing `date`.
-
-## Writing Shape
-
-Prefer direct, quantitative Chinese systems-engineering prose without filler or forced audience-addressing. Useful structure:
-
-- problem definition & system boundary
-- quantitative physical bottleneck (Compute / HBM capacity & bandwidth / Interconnect / CPU control plane)
-- core scheduling or execution mechanism
-- runnable snippet, command, or diagram (for complex memory layouts, timelines, or quantitative trade-offs, embed dark-mode-adaptive `<div class="ai-svg-card">` SVG diagrams or `<div class="ai-widget">` interactive calculators wrapped in `{% raw %} ... {% endraw %}` using `--ai-*` CSS variables)
-- engineering trade-offs & corner cases
+- **Prose & Tone**: Direct, quantitative Chinese systems-engineering prose (Compute / HBM / Interconnect / CPU control-plane numbers first, zero filler).
+- **Hybrid Diagrams & Widgets**: Set `mermaid: true` for ` ```mermaid ` flowcharts; for richer memory layouts, timelines, or calculators, embed dark-mode-adaptive `.ai-svg-card` / `.ai-widget` blocks wrapped in `{% raw %} ... {% endraw %}` using `--ai-*` CSS tokens from `source/css/custom-theme.css`.
