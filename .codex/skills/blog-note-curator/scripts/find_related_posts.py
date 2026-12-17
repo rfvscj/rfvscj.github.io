@@ -30,6 +30,7 @@ def read_post(path: Path) -> dict:
         "title": title,
         "categories": categories,
         "tags": frontmatter.get("tags") or [],
+        "published": str(frontmatter.get("published", "true")).lower() != "false",
         "excerpt": frontmatter.get("excerpt") or "",
         "text": f"{title}\n{frontmatter.get('excerpt', '')}\n{body}",
     }
@@ -120,6 +121,7 @@ def main() -> int:
                     "path": post["path"],
                     "title": post["title"],
                     "categories": post["categories"],
+                    "published": post["published"],
                     "excerpt": post["excerpt"],
                 }
             )

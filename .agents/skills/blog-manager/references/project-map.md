@@ -2,89 +2,70 @@
 
 ## Purpose
 
-This repository is a personal blog built with Hexo and the Fluid theme. The current editorial direction is LLM, GPU, systems, engineering practice, industry judgment, and long-term personal thinking.
+This repository is a personal technical blog built with `Hexo 8 + Fluid`, dedicated to **AI Infra System Architecture** with a primary focus on **LLM Inference Frameworks & Scheduling** (connecting workload characteristics, request/KV scheduling, GPU/DCU kernels, distributed communication, and performance methodology).
 
 ## Core Stack
 
 - Static site generator: `Hexo` 8.x
-- Theme: `Fluid`
+- Theme: `Fluid` 1.9.x
 - Package manager: `npm`
-- Deployment target: GitHub Pages via `gh-pages`
+- Deployment target: GitHub Pages (`gh-pages` branch, plus `.github/workflows/pages.yml`)
 
 ## High-Value Files
 
 - `_config.yml`
-  Site metadata, URL, permalink rules, deploy settings, Hexo writing behavior.
+  Site metadata, URL, `:year/:month/:hash.html` permalink rules, `default_category: 推理调度与引擎`, `auto_category` (`depth: 1`), `mermaid.enable: false` (disables legacy filter conflict), and deploy settings.
 - `_config.fluid.yml`
-  Theme-level configuration including navbar, banners, about settings, colors, dark mode, plugins, and custom CSS hooks.
-- `scaffolds/post.md`
-  Default post front matter template. Keep this aligned with the repository's preferred metadata fields.
+  Fluid configuration: navbar (`首页 / 导读 / 专题 / 文章 / 维护 / 关于`), banners, slogan, TOC (`collapseDepth: 1`), `category_bar`, native Mermaid/MathJax, dark mode, and `/css/custom-theme.css`.
+- `scaffolds/infra.md` & `scaffolds/post.md`
+  Post templates (`npx hexo new infra "Title"` provides a structured AI Infra systems deep-dive skeleton with quantitative bottleneck table and Mermaid block; `post.md` is the minimal default).
+- `scripts/resolve-post-links.js`
+  Build-time Hexo `after_post_render` filter that resolves Obsidian/relative post filename links (e.g. `[2. 内存模型与优化](CUDA教程-2-内存模型与优化)`) into real `:year/:month/:hash.html` URLs.
+- `scripts/ensure-pillar-categories.js`
+  Hexo generator ensuring all 5 core AI Infra category URLs (`/categories/<pillar>/`) render valid Fluid category pages even when a pillar currently has 0 published posts.
+- `scripts/yaml-charset.js`
+  Dev server middleware setting UTF-8 charset on `.yaml`/`.yml` assets.
 - `source/css/custom-theme.css`
-  Main custom visual layer. Prefer editing this instead of patching theme source for most branding or polish work.
-- `source/about/index.md`
-  About page body copy.
-- `source/guide/index.md`
-  In-site maintenance guide for future edits.
+  Unified visual & technical typography layer across `.post-content`, `.page-content`, and `.about-content` (monospace ASCII diagram alignment, systems comparison tables, callouts, inline code badges, and dark-mode-safe Mermaid diagram containers).
 - `source/start/index.md`
-  Public reading guide that explains stable topic directions without listing individual posts.
-- `package.json`
-  Project scripts: `build`, `clean`, `server`, `deploy`.
-- `README.md`
-  Short local development entrypoint and repo editing principles.
+  Public architectural reading guide (`/start/`) presenting the 5-layer AI Infra stack and symptom-driven reading paths without brittle manual article lists.
+- `source/about/index.md`
+  About page body copy (`/about/`).
+- `source/guide/index.md`
+  In-site maintenance contract (`/guide/`).
 
-## Content Layout
+## Content Layout & 5-Layer AI Infra Taxonomy
 
-- `source/_posts/`
-  Main article corpus. Content is grouped by top-level Chinese category folders such as `LLM必备`, `GPU相关`, `OS&网络`, `思考`, `杂项`, `CV必备`, `Triton算子`, `行业展望`.
-- `source/about/`
-  About page source.
-- `source/start/`
-  Public first-read guide.
-- `source/guide/`
-  Maintainer guide page.
-- `source/img/`
-  Site images and blog-owned visual assets.
-- `source/images/`
-  Older image assets, likely imported or pasted images.
+`source/_posts/` uses top-level folders mapped 1:1 to `categories` via `hexo-auto-category`:
 
-## Theme And Customization Boundaries
+1. `推理调度与引擎/` *(Core Pillar)* — Request state machines, Continuous Batching, Chunked Prefill, PagedAttention / RadixAttention KV Cache pools, tiered offloading, Prefill-Decode (PD) disaggregation, KV-aware & SLO routing, Speculative Decoding scheduling, vLLM / SGLang / TensorRT-LLM / Mooncake / Dynamo internals.
+2. `算子与GPU体系/` — GPU/DCU microarchitecture, memory hierarchy, CUDA / Triton / CuTe kernels (houses the 5-part `CUDA编程教程` series), FlashAttention / FlashInfer, FP8/INT4 quantization kernels, CUDA Graph & CPU launch overhead elimination.
+3. `分布式与集群系统/` — TP / PP / EP (MoE expert parallelism) / DP-Attention, NVLink / PCIe / RDMA (IB / RoCEv2), NCCL / NVSHMEM, cross-node KV transfer engines, Kubernetes / Ray cluster scheduling & fault tolerance.
+4. `模型架构与演进/` — Infra-centric workload analysis: MHA/GQA/MLA KV compression, MoE routing & communication imbalance, Pre-LN/RMSNorm stability (`pre-ln-vs-post-ln.md`), long-context / multimodal / Agent operational intensity.
+5. `工程效能与思考/` — Nsight Systems/Compute profiling methodology, Roofline & Goodput benchmarking, Token TCO modeling, architectural trade-offs, and long-term engineering judgment.
+6. `历史归档/` *(Unpublished Archive)* — Legacy off-topic or pre-pivot notes (CV/autonomous driving, basic algorithm drills, misc tool memos) preserved with `published: false` so they never appear on public pages or search indexes.
 
-- Prefer modifying `_config.yml`, `_config.fluid.yml`, and `source/` before touching `themes/fluid/`.
-- `themes/fluid/` exists in-repo, but direct theme source edits should be the exception.
-- The current custom design language is implemented mostly in `source/css/custom-theme.css`.
-
-## Current Site Identity
+## Site Identity & Aesthetic Boundaries
 
 - Site title: `叔莫少州令`
-- Primary subtitle direction: reusable notes on LLM, CV, GPU, systems, and engineering judgment
-- Language: `zh-CN`
-- Timezone: `Asia/Shanghai`
-- Public URL: `https://rfvscj.github.io`
+- Slogan direction: AI Infra system architecture, LLM inference engine scheduling, KV Cache, and distributed execution
+- Personal visual flavor preserved by design: existing `source/img/bg0.png`..`bg6.png` banners and CDN Live2D widget in `themes/fluid/layout/layout.ejs` remain intact; visual polish focuses on clean technical typography, diagrams, tables, and low-noise homepage curation.
+- Language / Timezone / URL: `zh-CN`, `Asia/Shanghai`, `https://rfvscj.github.io`
 
 ## Operational Commands
-
-Run from repository root:
 
 ```bash
 npm install
 npm run clean
-npm run server
 npm run build
+npm run server
 npm run deploy
 ```
 
-## Current Maintenance Conventions
+## Durable Maintenance Conventions
 
-- Prefer concise structural summaries over full repository re-scans.
-- Treat this repository as an actively maintained long-term blog, not a throwaway theme demo.
-- Homepage and About should explain identity clearly before adding more features.
-- Placeholder outlines should usually be hidden with `published: false` until they become readable posts.
-- Main public navigation should stay focused on home, articles, categories, maintenance, and about.
-- Public navigation includes a `导读` page before archives. It should remain category-level and avoid concrete article lists unless entries have strong lasting dependency.
-- The blog should stay incremental and low-coupling: adding a normal post should not require editing navigation, guide pages, the reading guide, or unrelated posts.
-- Prefer stable category-level entry points over hand-maintained article indexes. Use explicit cross-links only when posts form a durable series, prerequisite chain, or direct continuation.
-- Preferred post front matter fields are `title`, `date`, `updated`, `categories`, `tags`, `index_img`, `excerpt`, and `published`.
-- Prefer `published: false` as the only standard hiding mechanism; do not rely on legacy `notshow`, and avoid adding new `hide` usage.
-- Prefer writing explicit `excerpt` values for important posts instead of relying on automatic truncation.
-- The visual direction is a restrained technical notebook style: neutral background, blue/teal accents, modest radii, readable line height, and no purely decorative glow/orb layer.
-- If a task creates new lasting conventions, update this project map and the parent `SKILL.md`.
+- Standard post front matter fields: `title`, `date`, `updated`, `categories` (single pillar matching folder), `tags`, `index_img`, `excerpt` (hand-written), `mermaid` (`true` when using ` ```mermaid `), `category_bar` (`true` for series/core posts), optional `sticky`, and `published` (`true`/`false`).
+- **Hybrid Markdown + Embedded HTML/SVG/JS standard**: Use Markdown as the primary document format, and embed custom `<svg>` architecture/timeline diagrams (`.ai-svg-card`) or interactive quantitative simulators (`.ai-widget`, see `现代LLM推理系统与调度架构全景.md`) wrapped in `{% raw %} ... {% endraw %}` using the `--ai-card-bg`, `--ai-card-surface`, `--ai-card-border`, `--ai-text-primary`, `--ai-text-secondary`, and `--ai-accent` variables defined in `source/css/custom-theme.css`. For standalone full-screen lab tools bypassing Fluid's layout, place `.html` files under `source/labs/` with `layout: false`.
+- Use `published: false` as the sole hiding mechanism (no `notshow`, no new `hide`).
+- Keep `/start/` at the architectural layer/category level; never turn `/start/` or `/about/` into a hand-maintained post index.
+- Whenever taxonomy or maintenance rules change, synchronize `.codex/skills/blog-manager/`, `.agents/skills/blog-manager/`, `.claude/skills/blog-manager/`, and `.codex/skills/blog-note-curator/`.

@@ -1,42 +1,40 @@
-# Blog Note Taxonomy
+# Blog Note Taxonomy (AI Infra 5-Layer Architecture)
 
-Use this reference when the answer should become or update a blog note.
+Use this reference when an answer should become or update a blog note.
 
 ## Category Selection
 
-- `LLM必备`: LLM concepts, training, inference, attention, tokenization, RAG, evaluation, alignment, model serving, prompt engineering when it is technical.
-- `GPU相关`: CUDA, GPU architecture, memory hierarchy, mixed precision, profiling, kernels, performance debugging.
-- `Triton算子`: Triton language, custom operators, kernel optimization, benchmark notes.
-- `OS&网络`: operating systems, Linux, shell, Git, networking, storage, processes, containers, development environment issues.
-- `CV必备`: computer vision, image models, metrics, losses, classical ML notes connected to CV.
-- `行业展望`: technical industry analysis, platform shifts, product or ecosystem judgment with durable reasoning.
-- `思考`: personal reflection, career judgment, learning method, long-term decision making.
-- `杂项`: algorithms, data structures, math, Hexo/blogging, and useful technical notes that do not fit better elsewhere.
+Every public or in-progress AI Infra post MUST be placed under `source/_posts/<Category>/` with a single matching `categories` entry:
 
-Prefer an existing specific category over `杂项`. Do not create a new category unless the topic is likely to grow into a recurring pillar.
+- `推理调度与引擎` *(Core Focus)*: Request lifecycle & state machines, Continuous Batching, Chunked Prefill, PagedAttention / RadixAttention KV Cache pools, prefix reuse, HBM-DRAM-SSD tiered offloading, Prefill-Decode (PD) disaggregation, KV-aware & SLO routing, Speculative Decoding scheduling, vLLM / SGLang / TensorRT-LLM / Mooncake / Dynamo internals.
+- `算子与GPU体系`: GPU/DCU microarchitecture (SM, Warp, Tensor Core, TMA, memory hierarchy), CUDA / Triton / CuTe kernel development, FlashAttention / FlashInfer / MoE GroupGEMM kernels, FP8/FP4/INT4 quantization execution, CUDA Graph & CPU launch overhead elimination.
+- `分布式与集群系统`: TP / PP / EP (MoE expert parallelism) / SP / DP-Attention, NVLink / NVSwitch / PCIe / RDMA (InfiniBand / RoCEv2), NCCL / NVSHMEM, cross-node KV transfer engines, Kubernetes / Ray cluster scheduling, Linux & container network tuning for AI clusters.
+- `模型架构与演进`: Infra-centric analysis of model structures that shift compute/memory/communication bottlenecks — MHA/MQA/GQA/MLA, Linear & Hybrid Attention, MoE routing & load balancing, Pre-LN/RMSNorm stability, long-context, multimodal, and Agent workload patterns.
+- `工程效能与思考`: End-to-end profiling methodology (Nsight Systems / Nsight Compute / PyTorch Profiler), Roofline & Goodput benchmarking, Token TCO economics, architectural retrospectives, and durable engineering judgment.
 
-## File Naming
+Non-public archive folder:
 
-- Use a short Chinese title when natural: `注意力机制中的KV缓存.md`.
-- Keep common technical terms in English when that is clearer: `FlashAttention.md`, `git常识.md`.
-- Avoid punctuation that makes shell paths awkward. Existing `+` and `&` are acceptable, but prefer simple names for new files.
-- Place the file under `source/_posts/<category>/`.
+- `历史归档`: Legacy pre-pivot posts (CV, classic ML drills, basic algorithm notes, general desktop tool memos) kept strictly with `published: false`. Do not place new active AI Infra posts here.
+
+Do not invent new top-level categories unless the 5-layer site architecture itself is intentionally redesigned (in which case update `/start/`, `/guide/`, `scripts/ensure-pillar-categories.js`, and `blog-manager` together).
+
+## File Naming & Cross-Linking
+
+- Use clear Chinese + standard English technical identifiers: `现代LLM推理系统与调度架构全景.md`, `vLLM-Chunked-Prefill调度机制.md`, `CUDA教程-1-GPU架构与编程模型.md`.
+- Avoid shell-hostile punctuation (`&`, spaces, quotes) in new filenames.
+- Cross-post series links can use plain filename targets (`[1. GPU架构与编程模型](CUDA教程-1-GPU架构与编程模型)`); `scripts/resolve-post-links.js` resolves them to `:year/:month/:hash.html` automatically at build time.
 
 ## Publication Status
 
 Use `published: false` by default for newly captured notes from Q&A. Change to `true` only when:
 
-- the note has a clear title and excerpt
-- the first section answers the question without relying on chat context
-- examples are checked or clearly marked as illustrative
-- the content is not just a rough scratchpad
+- the topic belongs squarely to one of the 5 AI Infra pillars
+- the note has a clear title and hand-written `excerpt` (40–80 chars)
+- the opening defines the system problem without relying on chat context
+- mechanisms, numbers, or code examples are verified
 
-## Existing Posts To Consider First
+## Core Anchor Posts To Check First
 
-- Blog and Hexo workflow: `source/_posts/杂项/Hexo相关.md`, `source/_posts/OS&网络/Hexo+Obsidian+git.md`
-- Git: `source/_posts/OS&网络/git常识.md`
-- Mixed precision: `source/_posts/GPU相关/自动混合精度.md`
-- Cross entropy and contrastive loss: `source/_posts/LLM必备/交叉熵与对比损失.md`
-- Algorithms and data structures: `source/_posts/杂项/DP.md`, `source/_posts/杂项/堆.md`, `source/_posts/杂项/尾递归.md`, `source/_posts/杂项/搜索-回溯法.md`
-
-Run the related-post search even when a likely file is listed here.
+- LLM Inference System & Scheduling Overview: `source/_posts/推理调度与引擎/现代LLM推理系统与调度架构全景.md`
+- GPU Architecture, Memory, Compilation, Debugging & Kernels: `source/_posts/算子与GPU体系/CUDA教程-1-GPU架构与编程模型.md` .. `CUDA教程-5-经典算子阅读修改.md`
+- Transformer Normalization & Gradient Flow: `source/_posts/模型架构与演进/pre-ln-vs-post-ln.md`

@@ -4,9 +4,9 @@
 
 # Site
 title: '叔莫少州令'
-subtitle: '写 LLM、系统、GPU 与工程判断，也写长期主义下的个人思考'
-description: '一个围绕 LLM、GPU、系统基础、工程实践与长期判断持续更新的个人博客。'
-keywords:
+subtitle: '聚焦 AI Infra 系统架构与 LLM 推理框架调度'
+description: '围绕 AI Infra 系统架构持续沉淀的技术博客：侧重 LLM 推理引擎与请求调度，向下贯通算子与 GPU 体系、分布式通信与集群编排，向上连接模型架构演进与性能工程方法论。'
+keywords: 'AI Infra, LLM Inference, 推理框架, 推理调度, vLLM, SGLang, TensorRT-LLM, KV Cache, Continuous Batching, PD分离, CUDA, GPU'
 author: rfvscj
 language: zh-CN
 timezone: Asia/Shanghai
@@ -68,7 +68,7 @@ index_generator:
   order_by: -date
 
 # Category & Tag
-default_category: 杂项
+default_category: 推理调度与引擎
 category_map:
 tag_map:
 
@@ -100,6 +100,10 @@ ignore:
 ## Plugins: https://hexo.io/plugins/
 ## Themes: https://hexo.io/themes/
 theme: fluid  # fluid  # next  # landscape
+
+# Disable legacy hexo-filter-mermaid-diagrams so Fluid's native Mermaid pipeline handles ```mermaid cleanly
+mermaid:
+  enable: false
 
 # Deployment
 ## Docs: https://hexo.io/docs/one-command-deployment
