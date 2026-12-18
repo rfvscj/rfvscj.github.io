@@ -11,6 +11,7 @@ Personal technical blog (`Hexo 8 + Fluid 1.9`, deployed to GitHub Pages `gh-page
 - `source/css/custom-theme.css`: Unified typography across `.post-content`, `.page-content`, `.about-content`, plus dark-mode-adaptive hybrid component tokens (`--ai-card-bg`, `--ai-card-surface`, `--ai-card-border`, `--ai-text-primary`, `--ai-text-secondary`, `--ai-accent`) and `.ai-widget` / `.ai-svg-card` containers.
 - `scripts/resolve-post-links.js`: Resolves Obsidian/relative post filename links (`[Title](Other-Post)`) to `:year/:month/:hash.html` at build time.
 - `scripts/ensure-pillar-categories.js`: Guarantees valid Fluid category pages for all 5 core AI Infra categories even when a category has 0 published posts.
+- `scripts/protect-math.js`: Protects `$$...$$` and `$...$` LaTeX blocks from `hexo-renderer-marked` (preventing `_` -> `<em>` and `\{` -> `{` corruption) before client-side MathJax rendering.
 - `scaffolds/infra.md` & `scaffolds/post.md`: Post templates (`npx hexo new infra "Title"` includes quantitative bottleneck table and Mermaid block).
 - `source/start/index.md` (`/start/`), `source/about/index.md` (`/about/`), `source/guide/index.md` (`/guide/`).
 - `.codex/skills/blog-manager/scripts/find_related_posts.py`: Duplicate/related post search helper (mirrored in `.agents` and `.claude`).
