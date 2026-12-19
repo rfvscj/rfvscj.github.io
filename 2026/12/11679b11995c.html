@@ -1,0 +1,1079 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="google-site-verification" content="R-IdNbP9VV6M5omk5_9W5-Kt2CwI5CPpGKpzJeQ87jU" />
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/icon_ren.png">
+  <link rel="icon" href="/img/icon_ren.png">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#14213d">
+  <meta name="author" content="rfvscj">
+  <meta name="keywords" content="AI Infra, LLM Inference, 推理框架, 推理调度, vLLM, SGLang, TensorRT-LLM, KV Cache, Continuous Batching, PD分离, CUDA, GPU">
+  
+    <meta name="description" content="在固定输入输出长度与 PD 一体串行假设下，仅用独立 Prefill 吞吐与 Decode 步长曲线建立稳态时间预算约束，定量求解 TPOT SLO 下的最大 QPS 上界。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="LLM 推理性能建模（一）：最简 PD 一体稳态 QPS 上界模型">
+<meta property="og:url" content="https://rfvscj.github.io/2026/12/11679b11995c.html">
+<meta property="og:site_name" content="叔莫少州令">
+<meta property="og:description" content="在固定输入输出长度与 PD 一体串行假设下，仅用独立 Prefill 吞吐与 Decode 步长曲线建立稳态时间预算约束，定量求解 TPOT SLO 下的最大 QPS 上界。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://rfvscj.github.io/img/bg5.png">
+<meta property="article:published_time" content="2026-12-18T04:16:00.000Z">
+<meta property="article:modified_time" content="2026-12-18T04:16:00.000Z">
+<meta property="article:author" content="rfvscj">
+<meta property="article:tag" content="Goodput">
+<meta property="article:tag" content="LLM推理">
+<meta property="article:tag" content="SLO">
+<meta property="article:tag" content="性能建模">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://rfvscj.github.io/img/bg5.png">
+  
+  
+  
+  <title>LLM 推理性能建模（一）：最简 PD 一体稳态 QPS 上界模型 - 叔莫少州令</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/font_1749284_hj8rtnfg7um.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/font_1736178_lbnruvf0jn.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+  
+<link rel="stylesheet" href="/css/custom-theme.css">
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"rfvscj.github.io","root":"/","version":"1.9.4","typing":{"enable":false,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":1},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":null,"gtag":null,"tencent":{"sid":null,"cid":null},"woyaola":null,"cnzz":null,"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false}},"search_path":"/local-search.xml"};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.1"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 52vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>叔莫少州令</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/start/">
+                <i class="iconfont icon-list"></i>
+                <span>导读</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/">
+                <i class="iconfont icon-category-fill"></i>
+                <span>专题</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>文章</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/guide/">
+                <i class="iconfont icon-list"></i>
+                <span>维护</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/bg3.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.46)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle">LLM 推理性能建模（一）：最简 PD 一体稳态 QPS 上界模型</span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-18 12:16" pubdate>
+          2026年12月18日 中午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          4.3k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          36 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+</div>
+
+    <script src="https://fastly.jsdelivr.net/npm/live2d-widgets@1.0.0/dist/autoload.js"></script>
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar category-bar" style="margin-right: -1rem">
+    
+
+
+
+
+
+<div class="category-list">
+  
+  
+    
+    
+    
+    <div class="category row nomargin-x">
+      <a class="category-item 
+          list-group-item category-item-action col-10 col-md-11 col-xm-11" title="工程效能与思考"
+        id="heading-07251864a35bef415ad4b26512d263e6" role="tab" data-toggle="collapse" href="#collapse-07251864a35bef415ad4b26512d263e6"
+        aria-expanded="true"
+      >
+        工程效能与思考
+        <span class="list-group-count">(1)</span>
+        <i class="iconfont icon-arrowright"></i>
+      </a>
+      
+      <div class="category-collapse collapse show" id="collapse-07251864a35bef415ad4b26512d263e6"
+           role="tabpanel" aria-labelledby="heading-07251864a35bef415ad4b26512d263e6">
+        
+        
+          
+  <div class="category-post-list">
+    
+    
+      
+      
+        <a href="/2026/12/11679b11995c.html" title="LLM 推理性能建模（一）：最简 PD 一体稳态 QPS 上界模型"
+           class="list-group-item list-group-item-action
+           active">
+          <span class="category-post">LLM 推理性能建模（一）：最简 PD 一体稳态 QPS 上界模型</span>
+        </a>
+      
+    
+  </div>
+
+        
+      </div>
+    </div>
+  
+</div>
+
+
+  </aside>
+
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <!-- SEO header -->
+            <h1 style="display: none">LLM 推理性能建模（一）：最简 PD 一体稳态 QPS 上界模型</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <h2 id="1-问题定义与最简假设边界"><a href="#1-问题定义与最简假设边界" class="headerlink" title="1. 问题定义与最简假设边界"></a>1. 问题定义与最简假设边界</h2><p>在线 LLM 推理的容量规划与性能优化中，最核心的一个定量问题是：<strong>给定业务输入&#x2F;输出长度和延迟 SLO，一套部署配置（硬件 + 并行策略 + 推理引擎）极限能承载多少 QPS？优化某个算子，最终能换来多少端到端 QPS 收益？</strong></p>
+<p>直接靠全量端到端压测去扫参，成本高且难以归因；而一开始就把请求到达抖动、排队论、KV 换出和复杂调度全部塞进模型，又会掩盖最主干的资源守恒关系。本文先从<strong>最简化的稳态基线模型</strong>出发，用最少的两组实测性能数据，把 PD 一体场景下 SLO 约束的最大 QPS 上界算清楚。</p>
+<h3 id="1-1-变量定义"><a href="#1-1-变量定义" class="headerlink" title="1.1 变量定义"></a>1.1 变量定义</h3><p>模型只依赖业务负载参数与两组可实测（或可由 Roofline MFU&#x2F;MBU 估算）的基础性能特征：</p>
+<table>
+<thead>
+<tr>
+<th align="left">变量</th>
+<th align="left">单位</th>
+<th align="left">含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">$L_i$</td>
+<td align="left">tokens&#x2F;req</td>
+<td align="left">平均（固定）输入 Token 数</td>
+</tr>
+<tr>
+<td align="left">$L_o$</td>
+<td align="left">tokens&#x2F;req</td>
+<td align="left">平均（固定）输出 Token 数</td>
+</tr>
+<tr>
+<td align="left">$Q$</td>
+<td align="left">req&#x2F;s</td>
+<td align="left">目标请求吞吐（QPS）</td>
+</tr>
+<tr>
+<td align="left">$T$</td>
+<td align="left">s&#x2F;token</td>
+<td align="left">目标 TPOT SLO（每输出 Token 的时间预算）</td>
+</tr>
+<tr>
+<td align="left">$P$</td>
+<td align="left">tokens&#x2F;s</td>
+<td align="left">独立 Prefill 吞吐速率</td>
+</tr>
+<tr>
+<td align="left">$t_d(B)$</td>
+<td align="left">s&#x2F;step</td>
+<td align="left">独立 Decode 在批大小 $\text{BS}=B$ 时的单 Step 耗时</td>
+</tr>
+</tbody></table>
+<h3 id="1-2-核心假设与边界"><a href="#1-2-核心假设与边界" class="headerlink" title="1.2 核心假设与边界"></a>1.2 核心假设与边界</h3><p>为了把问题收敛到最简解析形式，本模型明确基于以下 5 条边界假设：</p>
+<ol>
+<li><strong>PD 一体、串行执行</strong>：Prefill 与 Decode 部署在同一组共享 GPU 上，同一时刻只执行 P 或 D，不考虑 P&#x2F;D 计算重叠，也不计阶段切换与框架调度开销。</li>
+<li><strong>固定长度、稳态无排队</strong>：请求输入输出长度固定为 $(L_i, L_o)$，流量平稳均匀到达，系统处于稳态，不考虑突发流量导致的排队堆积与尾延迟波动。</li>
+<li><strong>Prefill 吞吐线性恒定</strong>：默认 Prefill 处于计算密集（Compute-Bound）区间，速率 $P$ 不随单次处理的 Token 数变化，因此单个请求的 Prefill 耗时严格等于 $L_i / P$。</li>
+<li><strong>Decode 单步耗时仅取决于 BS（固定 KV 口径且不撞显存墙）</strong>：在固定 $(L_i, L_o)$ 的稳态下，同时处于 Decode 阶段的 $B$ 条请求生成进度均匀分布，单请求平均 KV 长度恒为 $L_i + L_o/2$。只要实测 $t_d(B)$ 时将 KV 长度固定在这一均值口径，且 $B$ 未触碰显存 KV Cache 上限，Decode 性能就可以唯一表示为 $t_d(B)$。</li>
+<li><strong>为什么暂不单独建模 TTFT？</strong> 在均匀到达、串行无排队的稳态假设下，新请求的 TTFT 近似等于单次 Prefill 执行耗时 $L_i / P$（至多额外等待一个正在进行的 Decode Step）。这属于前置准入门槛：如果单请求独立 Prefill 耗时本身就无法满足 TTFT SLO，系统在任意正 QPS 下都不可行，无需进入后续吞吐求解。</li>
+</ol>
+<h2 id="2-核心公式推导"><a href="#2-核心公式推导" class="headerlink" title="2. 核心公式推导"></a>2. 核心公式推导</h2><p>在 1.2 节的稳态串行假设下，只需 4 步即可把业务负载 $(L_i, L_o, T)$ 与实测性能 $(P, t_d(B))$ 联立成一条封闭约束。</p>
+<p><strong>① Prefill 占用的 GPU 时间比例</strong></p>
+<p>系统每秒到达 $Q$ 个请求，共需处理 $Q L_i$ 个输入 Token。在恒定 Prefill 速率 $P$ 下，Prefill 占用的 GPU 时间比例为：</p>
+<p>$$u_p = \frac{Q L_i}{P}$$</p>
+<p><strong>② 目标 TPOT 边界下的平均 Decode BS</strong></p>
+<p>按利特尔法则（Little’s Law），每秒有 $Q$ 个请求进入 Decode 阶段；当实际 TPOT 恰好卡在目标上限 $T$ 时，单个请求在 Decode 阶段停留约 $L_o T$ 秒（首 Token 由 Prefill 产出，Decode 严格执行 $L_o - 1$ 步，常规输出长度下直接记作 $L_o$）。因此系统在 SLO 边界处的稳态平均批大小为：</p>
+<p>$$B = Q L_o T$$</p>
+<p><strong>③ 串行抢占下的有效 TPOT</strong></p>
+<p>由于 P&#x2F;D 串行共享同一组 GPU，每秒中有 $u_p$ 的时间被 Prefill 抢占，Decode 只能分到剩余的 $1 - u_p$ 时间片。因此 Decode 每推进一个 Step，对应的墙钟间隔（有效 TPOT）被拉长为：</p>
+<p>$$\text{TPOT}_{\text{actual}} = \frac{t_d(B)}{1 - u_p}$$</p>
+<p><strong>④ 联立得到时间预算约束</strong></p>
+<p>要求有效 TPOT 不超过目标上限 $\text{TPOT}_{\text{actual}} \le T$，将 ①② 代入 ③：</p>
+<p>$$\frac{t_d(Q L_o T)}{1 - \frac{Q L_i}{P}} \le T$$</p>
+<p>移项整理，即得到整个最简模型最核心的时间预算不等式：</p>
+<p>$$\underbrace{\frac{Q L_i}{P}}_{\text{Prefill 时间占比 } u_p} + \underbrace{\frac{t_d(Q L_o T)}{T}}_{\text{Decode 时间占比 } u_d} \le 1$$</p>
+<blockquote>
+<p><small><strong>补充口径说明</strong>：① <strong>等价吞吐视角</strong>：记 $\text{BS}=B$ 时的独立 Decode 吞吐为 $D(B) = B / t_d(B)$，代入 $B = Q L_o T$ 可得等价形式 $\frac{Q L_i}{P} + \frac{Q L_o}{D(Q L_o T)} \le 1$，本质是每秒输入&#x2F;输出 Token 所需 GPU 时间之和不超过 1 秒。② <strong>边界 vs 欠载</strong>：在 $Q = Q_{\max}$ 处 $T_{\text{act}} = T$、$B = Q L_o T$ 严格成立；欠载（$Q &lt; Q_{\max}$）时真实引擎不会空等，实际 $T_{\text{act}} &lt; T$、$B_{\text{act}} &lt; Q L_o T$，只要 $D(B)$ 随 $B$ 非递减，代入 $B = Q L_o T$ 检验该不等式依然是“存在满足 SLO 稳态解”的充要条件。③ <strong>唯一解保证</strong>：只要 $t_d(B)$ 随 $B$ 非递减，左侧关于 $Q$ 严格递增；满足前置条件 $t_d(1) \le T$ 时，在 $(0, P/L_i)$ 内存在唯一最大解 $Q_{\max}$，一维二分搜索保证收敛。</small></p>
+</blockquote>
+<h2 id="3-工程用法：从两组实测曲线到端到端-QPS-收益"><a href="#3-工程用法：从两组实测曲线到端到端-QPS-收益" class="headerlink" title="3. 工程用法：从两组实测曲线到端到端 QPS 收益"></a>3. 工程用法：从两组实测曲线到端到端 QPS 收益</h2><p>实际工程中，不需要先搭起全量压测链路，只需要采集两组独立微基准数据——<strong>独立 Prefill 吞吐 $P$</strong> 与 <strong>独立 Decode 步长曲线 $t_d(B)$</strong>（KV 长度取 $L_i + L_o/2$），就能完成端到端容量估算与优化归因。</p>
+<h3 id="3-1-三个典型工程用法"><a href="#3-1-三个典型工程用法" class="headerlink" title="3.1 三个典型工程用法"></a>3.1 三个典型工程用法</h3><p>给定业务负载 $(L_i, L_o, T)$ 后，模型对应三类高频工程动作：</p>
+<ol>
+<li><p><strong>给定目标 $Q$：快速准入判定与优化缺口拆解</strong>（无需扫全曲线）</p>
+<ul>
+<li>先算目标边界并发 $B = Q L_o T$、Prefill 占比 $u_p = Q L_i / P$，得到留给 Decode 的步长预算：<br>$$t_d^{\text{target}} = T(1 - u_p)$$</li>
+<li>随后<strong>只需在单一批大小 $B$ 处实测 $t_d(B)$</strong> 并与 $t_d^{\text{target}}$ 对比：<ul>
+<li>若 $t_d(B) \le t_d^{\text{target}}$：该配置满足目标 $Q$，可直接用于多方案（硬件&#x2F;并行&#x2F;量化）快速筛查；</li>
+<li>若 $t_d(B) &gt; t_d^{\text{target}}$：差值 $\Delta t = t_d(B) - t_d^{\text{target}}$ 即为达标所需的精确优化缺口——可以分配给 Decode 压降 $\Delta t$，也可以折算为 Prefill 需腾出的时间占比 $\Delta u_p = \Delta t / T$（若 $u_p \ge 1$ 或 $t_d^{\text{target}} &lt; t_d(1)$，则直接判定单靠优化 Decode 无法达标）。</li>
+</ul>
+</li>
+</ul>
+</li>
+<li><p><strong>摸底容量上限：求最大吞吐 $Q_{\max}$</strong></p>
+<ul>
+<li>测出完整曲线 $t_d(B)$ 后，用一维二分搜索求解核心约束下的最大 QPS：<br>$$Q_{\max} = \max\left\{Q : \frac{Q L_i}{P} + \frac{t_d(Q L_o T)}{T} \le 1\right\}$$</li>
+</ul>
+</li>
+<li><p><strong>评估 P &#x2F; D 各自优化收益</strong></p>
+<ul>
+<li>提高 $P$（Prefill 优化）或下移 $t_d(B)$（Decode 优化），重新求解 $Q_{\max}$，即可定量比较两类优化的端到端 QPS 收益。</li>
+</ul>
+</li>
+</ol>
+<h3 id="3-2-直观理解：两条线如何定出最大-$Q_{\max}$？"><a href="#3-2-直观理解：两条线如何定出最大-$Q_{\max}$？" class="headerlink" title="3.2 直观理解：两条线如何定出最大 $Q_{\max}$？"></a>3.2 直观理解：两条线如何定出最大 $Q_{\max}$？</h3><p>把 3.1 中用来对比的两个量画在同一张图上（横轴为流量 $Q$，同步对应稳态批大小 $B = Q L_o T$；纵轴为 Decode 单步耗时）：</p>
+<ol>
+<li><strong>实际耗时线 $t_d(B)$（往上走）</strong>：流量 $Q$（以及并发 $B$）越大，Decode 单步实际耗时越高。</li>
+<li><strong>允许预算线 $t_d^{\text{target}} = T(1 - u_p)$（往下走）</strong>：流量 $Q$（以及并发 $B$）越大，Prefill 抢占的时间比例 $u_p = Q L_i / P$ 越高，留给 Decode 的单步预算越少。</li>
+</ol>
+<p>一条往上走（机器实际需要的时间），一条往下走（SLO 最多允许的时间），两者必然相交：</p>
+<ul>
+<li><strong>交点左边</strong>：实际耗时 $&lt;$ 允许预算，满足 TPOT SLO，还能继续加流量；</li>
+<li><strong>交点处</strong>：实际耗时正好撞上允许预算，交点对应的横坐标就是最大吞吐 <strong>$Q_{\max}$</strong>；</li>
+<li><strong>交点右边</strong>：实际耗时超过预算，两线之间的竖向差距就是 3.1 中要补齐的优化缺口 $\Delta t$。</li>
+</ul>
+<p>在这个视角下，两类优化怎么生效也一目了然：</p>
+<ul>
+<li><strong>优化 Prefill（提高 $P$）</strong>：让「允许预算线」掉得更慢（往上抬），交点右移，$Q_{\max}$ 提高；</li>
+<li><strong>优化 Decode（压低 $t_d$）</strong>：让「实际耗时线」整体下移，交点同样右移，$Q_{\max}$ 提高。</li>
+</ul>
+
+<div class="ai-widget" id="pd-budget-widget">
+  <div class="ai-widget-header">
+    <span class="ai-widget-badge">INTERACTIVE DIAGRAM</span>
+    <span class="ai-widget-title">PD 一体时间预算交点：实际耗时线 vs 允许预算线</span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.75rem;">
+    <div style="display:flex;flex-wrap:wrap;gap:0.4rem;" role="group" aria-label="视图切换">
+      <button type="button" class="pd-mode-btn" data-mode="base" style="font-size:0.8rem;padding:0.3rem 0.65rem;border-radius:6px;border:1px solid var(--ai-accent);background:var(--ai-accent);color:#fff;cursor:pointer;font-weight:600;">基线交点</button>
+      <button type="button" class="pd-mode-btn" data-mode="prefill" style="font-size:0.8rem;padding:0.3rem 0.65rem;border-radius:6px;border:1px solid var(--ai-card-border);background:var(--ai-card-surface);color:var(--ai-text-secondary);cursor:pointer;font-weight:500;">优化 Prefill (P +50%)</button>
+      <button type="button" class="pd-mode-btn" data-mode="decode" style="font-size:0.8rem;padding:0.3rem 0.65rem;border-radius:6px;border:1px solid var(--ai-card-border);background:var(--ai-card-surface);color:var(--ai-text-secondary);cursor:pointer;font-weight:500;">优化 Decode (t_d -25%)</button>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:0.85rem;font-size:0.78rem;color:var(--ai-text-secondary);">
+      <span style="display:inline-flex;align-items:center;gap:0.35rem;"><i style="display:inline-block;width:12px;height:2.5px;border-radius:2px;background:var(--ai-accent);"></i>实际耗时 t_d(B)</span>
+      <span style="display:inline-flex;align-items:center;gap:0.35rem;"><i style="display:inline-block;width:12px;height:2.5px;border-radius:2px;background:var(--ai-warn);"></i>允许预算 T(1 − u_p)</span>
+    </div>
+  </div>
+  <div style="width:100%;overflow-x:auto;background:var(--ai-card-surface);border:1px solid var(--ai-card-border);border-radius:8px;padding:0.5rem 0.5rem 0.25rem;margin-bottom:0.85rem;">
+    <svg id="pd-budget-svg" viewBox="0 0 680 296" style="width:100%;min-width:520px;height:auto;display:block;user-select:none;" role="img" aria-label="PD 一体实际耗时线与允许预算线交点示意图"></svg>
+  </div>
+  <div class="ai-widget-metrics" style="margin-bottom:0;">
+    <div class="ai-metric-box">
+      <div class="ai-metric-label">最大吞吐 Q_max</div>
+      <div class="ai-metric-value" id="pd-m-q">1.98 req/s</div>
+      <div class="ai-metric-sub" id="pd-m-qsub">示例：L_i=2000, L_o=500, T=50ms</div>
+    </div>
+    <div class="ai-metric-box">
+      <div class="ai-metric-label">边界稳态批大小 B*</div>
+      <div class="ai-metric-value" id="pd-m-b">49.4</div>
+      <div class="ai-metric-sub" id="pd-m-bsub">对应单步耗时 t_d* = 25.3 ms</div>
+    </div>
+    <div class="ai-metric-box">
+      <div class="ai-metric-label">GPU 时间分配 u_p / u_d</div>
+      <div class="ai-metric-value" id="pd-m-u">49% / 51%</div>
+      <div class="ai-metric-sub" id="pd-m-usub">左侧绿色区域满足 TPOT ≤ T</div>
+    </div>
+  </div>
+</div>
+<script>
+(function() {
+  var root = document.getElementById("pd-budget-widget");
+  if (!root) return;
+
+  var Li = 2000, Lo = 500, T = 50, baseP = 8000;
+  function tdAtQ(Q, scale) {
+    var B = Q * Lo * (T / 1000);
+    return scale * (14 + 0.12 * B + 0.0022 * B * B);
+  }
+  function budgetAtQ(Q, P) {
+    return T * (1 - (Q * Li) / P);
+  }
+  function solve(P, scale) {
+    var lo = 0, hi = P / Li;
+    for (var i = 0; i < 60; i++) {
+      var mid = (lo + hi) / 2;
+      if (tdAtQ(mid, scale) <= budgetAtQ(mid, P)) lo = mid;
+      else hi = mid;
+    }
+    var Q = (lo + hi) / 2;
+    var B = Q * Lo * (T / 1000);
+    var td = tdAtQ(Q, scale);
+    var up = (Q * Li) / P;
+    var ud = td / T;
+    return { Q: Q, B: B, td: td, up: up, ud: ud };
+  }
+
+  var baseSol = solve(baseP, 1.0);
+  var MODES = {
+    base:    { P: baseP,       scale: 1.0,  note: "左侧绿色区域满足 TPOT ≤ T" },
+    prefill: { P: baseP * 1.5, scale: 1.0,  note: "允许预算线向上抬升 → 交点右移" },
+    decode:  { P: baseP,       scale: 0.75, note: "实际耗时线整体下移 → 交点右移" }
+  };
+
+  var W = 680, H = 296, padL = 56, padR = 24, padT = 28, padB = 54;
+  var plotW = W - padL - padR, plotH = H - padT - padB;
+  var maxQ = 4.4, maxY = 56;
+  var sx = function(q) { return padL + (q / maxQ) * plotW; };
+  var sy = function(y) { return padT + plotH - (y / maxY) * plotH; };
+
+  function buildPath(fn, qEnd) {
+    var d = "", steps = 60;
+    for (var i = 0; i <= steps; i++) {
+      var q = (qEnd * i) / steps;
+      var y = fn(q);
+      if (y < 0 || y > maxY) continue;
+      d += (d ? " L " : "M ") + sx(q).toFixed(1) + " " + sy(y).toFixed(1);
+    }
+    return d;
+  }
+
+  function buildFeasible(P, scale, qStar) {
+    var pts = [], steps = 40;
+    for (var i = 0; i <= steps; i++) {
+      var q = (qStar * i) / steps;
+      pts.push(sx(q).toFixed(1) + "," + sy(budgetAtQ(q, P)).toFixed(1));
+    }
+    for (var j = steps; j >= 0; j--) {
+      var q2 = (qStar * j) / steps;
+      pts.push(sx(q2).toFixed(1) + "," + sy(tdAtQ(q2, scale)).toFixed(1));
+    }
+    return "M " + pts.join(" L ") + " Z";
+  }
+
+  function render(key) {
+    var cfg = MODES[key];
+    var sol = solve(cfg.P, cfg.scale);
+    var svg = document.getElementById("pd-budget-svg");
+    var xAxisY = sy(0), yT = sy(T);
+    var qZero = Math.min(maxQ, cfg.P / Li);
+    var baseQZero = Math.min(maxQ, baseP / Li);
+
+    var grid = "";
+    [0, 10, 20, 30, 40, 50].forEach(function(yt) {
+      var yy = sy(yt);
+      grid += '<line x1="' + padL + '" y1="' + yy + '" x2="' + (W - padR) + '" y2="' + yy + '" stroke="var(--ai-card-border)" stroke-width="1" ' + (yt === 0 ? "" : 'stroke-dasharray="3 4" opacity="0.7"') + '/>' +
+              '<text x="' + (padL - 8) + '" y="' + (yy + 4) + '" text-anchor="end" fill="var(--ai-text-secondary)" font-size="12" font-family="var(--ak-mono)">' + yt + '</text>';
+    });
+    [0, 1, 2, 3, 4].forEach(function(qt) {
+      var xx = sx(qt);
+      var bt = Math.round(qt * Lo * (T / 1000));
+      grid += '<line x1="' + xx + '" y1="' + padT + '" x2="' + xx + '" y2="' + xAxisY + '" stroke="var(--ai-card-border)" stroke-width="1" ' + (qt === 0 ? "" : 'stroke-dasharray="3 4" opacity="0.5"') + '/>' +
+              '<text x="' + xx + '" y="' + (xAxisY + 16) + '" text-anchor="middle" fill="var(--ai-text-primary)" font-size="12" font-family="var(--ak-mono)">' + qt + '</text>' +
+              '<text x="' + xx + '" y="' + (xAxisY + 31) + '" text-anchor="middle" fill="var(--ai-text-secondary)" font-size="11" font-family="var(--ak-mono)">BS=' + bt + '</text>';
+    });
+
+    var ghost = "";
+    if (key === "prefill") {
+      ghost = '<line x1="' + sx(0) + '" y1="' + yT + '" x2="' + sx(baseQZero) + '" y2="' + sy(budgetAtQ(baseQZero, baseP)) + '" stroke="var(--ai-warn)" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.45"/>' +
+              '<circle cx="' + sx(baseSol.Q) + '" cy="' + sy(baseSol.td) + '" r="4" fill="var(--ai-text-secondary)" opacity="0.55"/>';
+    } else if (key === "decode") {
+      ghost = '<path d="' + buildPath(function(q) { return tdAtQ(q, 1.0); }, 3.85) + '" fill="none" stroke="var(--ai-accent)" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.45"/>' +
+              '<circle cx="' + sx(baseSol.Q) + '" cy="' + sy(baseSol.td) + '" r="4" fill="var(--ai-text-secondary)" opacity="0.55"/>';
+    }
+
+    var qx = sx(sol.Q), qy = sy(sol.td);
+    var arrow = "";
+    if (key !== "base") {
+      var x1 = sx(baseSol.Q), x2 = sx(sol.Q), ay = xAxisY - 12;
+      arrow = '<line x1="' + (x1 + 2) + '" y1="' + ay + '" x2="' + (x2 - 4) + '" y2="' + ay + '" stroke="var(--ai-ok)" stroke-width="2" marker-end="url(#pd-arrow-ok)"/>' +
+              '<text x="' + ((x1 + x2) / 2) + '" y="' + (ay - 6) + '" text-anchor="middle" fill="var(--ai-ok)" font-size="12" font-weight="600">Q_max 右移</text>';
+    }
+
+    svg.innerHTML =
+      '<defs><marker id="pd-arrow-ok" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--ai-ok)"/></marker></defs>' +
+      grid +
+      '<text x="' + (padL + plotW / 2) + '" y="' + (H - 5) + '" text-anchor="middle" fill="var(--ai-text-primary)" font-size="12" font-weight="600">目标流量 Q (req/s)（下方为对应稳态批大小 BS = Q·L_o·T）</text>' +
+      '<text x="15" y="' + (padT + plotH / 2) + '" text-anchor="middle" fill="var(--ai-text-primary)" font-size="12" font-weight="600" transform="rotate(-90 15 ' + (padT + plotH / 2) + ')">Decode 单步耗时 (ms)</text>' +
+      '<path d="' + buildFeasible(cfg.P, cfg.scale, sol.Q) + '" fill="var(--ai-ok)" opacity="0.14"/>' +
+      '<text x="' + sx(sol.Q * 0.30) + '" y="' + (sy((T + tdAtQ(sol.Q * 0.30, cfg.scale)) / 2) + 4) + '" text-anchor="middle" fill="var(--ai-ok)" font-size="12" font-weight="600">可行区</text>' +
+      '<line x1="' + padL + '" y1="' + yT + '" x2="' + qx + '" y2="' + yT + '" stroke="var(--ai-text-secondary)" stroke-width="1" stroke-dasharray="2 3" opacity="0.65"/>' +
+      '<text x="' + (padL + 6) + '" y="' + (yT - 8) + '" fill="var(--ai-warn)" font-size="12" font-weight="600">T = 50 ms</text>' +
+      ghost +
+      '<line x1="' + sx(0) + '" y1="' + yT + '" x2="' + sx(qZero) + '" y2="' + sy(budgetAtQ(qZero, cfg.P)) + '" stroke="var(--ai-warn)" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<path d="' + buildPath(function(q) { return tdAtQ(q, cfg.scale); }, 4.1) + '" fill="none" stroke="var(--ai-accent)" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<line x1="' + qx + '" y1="' + yT + '" x2="' + qx + '" y2="' + qy + '" stroke="var(--ai-warn)" stroke-width="2" stroke-dasharray="4 3"/>' +
+      '<line x1="' + qx + '" y1="' + qy + '" x2="' + qx + '" y2="' + xAxisY + '" stroke="var(--ai-accent)" stroke-width="2" stroke-dasharray="4 3"/>' +
+      '<line x1="' + padL + '" y1="' + qy + '" x2="' + qx + '" y2="' + qy + '" stroke="var(--ai-text-secondary)" stroke-width="1" stroke-dasharray="3 3" opacity="0.65"/>' +
+      '<text x="' + qx + '" y="' + (yT - 8) + '" text-anchor="middle" fill="var(--ai-text-primary)" font-size="12" font-weight="700">交点 Q_max=' + sol.Q.toFixed(2) + ' (BS=' + sol.B.toFixed(1) + ')</text>' +
+      '<text x="' + (qx + 8) + '" y="' + ((yT + qy) / 2 + 4) + '" fill="var(--ai-warn)" font-size="12" font-weight="600">Prefill 抢占 u_p=' + Math.round(sol.up * 100) + '%</text>' +
+      '<text x="' + (padL + 8) + '" y="' + (xAxisY - 10) + '" text-anchor="start" fill="var(--ai-accent)" font-size="12" font-weight="600">Decode 预算 t_d*=' + sol.td.toFixed(1) + 'ms</text>' +
+      arrow +
+      '<circle cx="' + qx + '" cy="' + qy + '" r="5.5" fill="var(--ai-accent)" stroke="var(--ai-card-surface)" stroke-width="2"/>';
+
+    var pct = key === "base" ? "" : " (+" + (((sol.Q / baseSol.Q) - 1) * 100).toFixed(1) + "%)";
+    document.getElementById("pd-m-q").innerHTML = sol.Q.toFixed(2) + ' req/s' + (pct ? '<span style="color:var(--ai-ok);font-size:0.85rem;margin-left:0.25rem;">' + pct + '</span>' : '');
+    document.getElementById("pd-m-b").textContent = sol.B.toFixed(1);
+    document.getElementById("pd-m-bsub").textContent = "对应单步耗时 t_d* = " + sol.td.toFixed(1) + " ms";
+    document.getElementById("pd-m-u").textContent = Math.round(sol.up * 100) + "% / " + Math.round(sol.ud * 100) + "%";
+    document.getElementById("pd-m-usub").textContent = cfg.note;
+  }
+
+  var btns = root.querySelectorAll(".pd-mode-btn");
+  btns.forEach(function(b) {
+    b.addEventListener("click", function() {
+      btns.forEach(function(x) {
+        x.style.background = "var(--ai-card-surface)";
+        x.style.color = "var(--ai-text-secondary)";
+        x.style.borderColor = "var(--ai-card-border)";
+        x.style.fontWeight = "500";
+      });
+      b.style.background = "var(--ai-accent)";
+      b.style.color = "#fff";
+      b.style.borderColor = "var(--ai-accent)";
+      b.style.fontWeight = "600";
+      render(b.getAttribute("data-mode"));
+    });
+  });
+
+  render("base");
+})();
+</script>
+
+
+<h3 id="3-3-结合-Trace-评估算子优化空间"><a href="#3-3-结合-Trace-评估算子优化空间" class="headerlink" title="3.3 结合 Trace 评估算子优化空间"></a>3.3 结合 Trace 评估算子优化空间</h3><p>模型建好之后，配合单步 GPU Trace（拆出 Prefill 与 Decode 里 GEMM、Attention、通信、Elementwise 以及框架调度的耗时占比），就能很直接地评估每个算子的优化空间：把某个算子能省下的时间折算回 Prefill 吞吐 $P$ 或 Decode 步长曲线 $t_d(B)$，重新算一遍最大 QPS，就能看出优化哪一块对端到端吞吐的撬动最大，避免把精力耗在“局部加速好看、但对整体 QPS 贡献很小”的地方。</p>
+<blockquote>
+<p><strong>核心洞见：从最简模型直接看懂 PD 分离的吞吐优势</strong></p>
+<p>在 PD 混合部署下，由于 Prefill 会抢占 $u_p$ 的 GPU 时间，留给 Decode 的单步耗时预算被迫压缩到 $t_d^{\text{target}} = T(1 - u_p) &lt; T$，Decode 只能跑在偏小的批大小上；而在 <strong>PD 分离架构</strong>下，Decode 节点不再受 Prefill 抢占，<strong>单步耗时可以直接顶满目标 TPOT（$t_d(B) \le T$）</strong>，从而容忍更大的并发 BS、显著抬升计算强度——这正是 PD 分离性能优于 PD 混合的一大核心原因。</p>
+</blockquote>
+<h2 id="4-模型局限与后续扩展方向"><a href="#4-模型局限与后续扩展方向" class="headerlink" title="4. 模型局限与后续扩展方向"></a>4. 模型局限与后续扩展方向</h2><p>需要明确的是，本文给出的仍是<strong>稳态平均性能模型</strong>，不保证 P99 TPOT、TTFT 等尾延迟 SLO；实际线上验证仍需考虑请求到达波动、调度策略与 Prefill 阻塞。</p>
+<p>以此为基线，后续计划围绕 4 个方向逐步补齐这套建模体系：</p>
+<ol>
+<li><strong>基于硬件 Spec 与模型特征估算目标性能曲线</strong>：在没有实测数据前，直接从 GPU 算力&#x2F;显存带宽和模型计算、访存特征出发，推导出粗略的 Prefill 目标速率与 Decode 随 BS 变化的耗时曲线，用于新模型或新硬件的初步评估（这块细节较多，后续会拆解开来写）。</li>
+<li><strong>PD 分离架构建模</strong>：单从稳态吞吐公式看，PD 分离其实比 PD 一体更简单；但要贴近实际部署，还需补上 KV Cache 传输、Decode 显存预留等更复杂的约束。</li>
+<li><strong>非固定输入&#x2F;输出长度的影响边界</strong>：放宽固定长度假设，分析真实业务中变长分布对模型预测结果的影响范围（这一块适合作为较早落地的下一步扩展）。</li>
+<li><strong>真实系统中难以避免的损耗修正</strong>：分析各类工程现实对建模结果的偏移——包括实际 Prefill 出现“小尾”导致算力吃不满、Prefill 与 Decode 之间的执行空泡、Decode CUDA Graph padding 带来的额外开销，以及其他难以避免的系统性能损失。</li>
+</ol>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E5%B7%A5%E7%A8%8B%E6%95%88%E8%83%BD%E4%B8%8E%E6%80%9D%E8%80%83/" class="category-chain-item">工程效能与思考</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/LLM%E6%8E%A8%E7%90%86/">#LLM推理</a>
+      
+        <a href="/tags/%E6%80%A7%E8%83%BD%E5%BB%BA%E6%A8%A1/">#性能建模</a>
+      
+        <a href="/tags/Goodput/">#Goodput</a>
+      
+        <a href="/tags/SLO/">#SLO</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>LLM 推理性能建模（一）：最简 PD 一体稳态 QPS 上界模型</div>
+      <div>https://rfvscj.github.io/2026/12/11679b11995c.html</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>rfvscj</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月18日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/9c72b46fcead.html" title="从一个 Sum Kernel 挖透 Triton 调优与 Autotune">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">从一个 Sum Kernel 挖透 Triton 调优与 Autotune</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/9ab1f2407ccf.html" title="现代 LLM 推理系统与调度架构全景：从物理瓶颈到分布式 SLO 编排">
+                        <span class="hidden-mobile">现代 LLM 推理系统与调度架构全景：从物理瓶颈到分布式 SLO 编排</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+  
+</div>
+
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.0/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.18.2/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    window.tocbot.init(Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc));
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/4.3.1/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

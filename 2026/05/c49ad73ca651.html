@@ -1,0 +1,889 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="google-site-verification" content="R-IdNbP9VV6M5omk5_9W5-Kt2CwI5CPpGKpzJeQ87jU" />
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/icon_ren.png">
+  <link rel="icon" href="/img/icon_ren.png">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#14213d">
+  <meta name="author" content="rfvscj">
+  <meta name="keywords" content="AI Infra, LLM Inference, 推理框架, 推理调度, vLLM, SGLang, TensorRT-LLM, KV Cache, Continuous Batching, PD分离, CUDA, GPU">
+  
+    <meta name="description" content="你已经知道寄存器、共享内存、全局内存的区别——本文告诉你这些在 CUDA 代码里怎么声明、怎么用、怎么排查最常见的性能问题。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="CUDA编程教程(2)：内存模型与CUDA代码写法">
+<meta property="og:url" content="https://rfvscj.github.io/2026/05/c49ad73ca651.html">
+<meta property="og:site_name" content="叔莫少州令">
+<meta property="og:description" content="你已经知道寄存器、共享内存、全局内存的区别——本文告诉你这些在 CUDA 代码里怎么声明、怎么用、怎么排查最常见的性能问题。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://rfvscj.github.io/img/bg3.png">
+<meta property="article:published_time" content="2026-05-15T04:00:00.000Z">
+<meta property="article:modified_time" content="2026-05-15T04:00:00.000Z">
+<meta property="article:author" content="rfvscj">
+<meta property="article:tag" content="CUDA">
+<meta property="article:tag" content="Coalescing">
+<meta property="article:tag" content="GPU">
+<meta property="article:tag" content="Shared Memory">
+<meta property="article:tag" content="内存优化">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://rfvscj.github.io/img/bg3.png">
+  
+  
+  
+  <title>CUDA编程教程(2)：内存模型与CUDA代码写法 - 叔莫少州令</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/font_1749284_hj8rtnfg7um.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/font_1736178_lbnruvf0jn.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+  
+<link rel="stylesheet" href="/css/custom-theme.css">
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"rfvscj.github.io","root":"/","version":"1.9.4","typing":{"enable":false,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":1},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":null,"gtag":null,"tencent":{"sid":null,"cid":null},"woyaola":null,"cnzz":null,"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false}},"search_path":"/local-search.xml"};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.1"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 52vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>叔莫少州令</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/start/">
+                <i class="iconfont icon-list"></i>
+                <span>导读</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/">
+                <i class="iconfont icon-category-fill"></i>
+                <span>专题</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>文章</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/guide/">
+                <i class="iconfont icon-list"></i>
+                <span>维护</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/bg3.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.46)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle">CUDA编程教程(2)：内存模型与CUDA代码写法</span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-05-15 12:00" pubdate>
+          2026年5月15日 中午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          4.1k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          35 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+</div>
+
+    <script src="https://fastly.jsdelivr.net/npm/live2d-widgets@1.0.0/dist/autoload.js"></script>
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar category-bar" style="margin-right: -1rem">
+    
+
+
+
+
+
+<div class="category-list">
+  
+  
+    
+    
+    
+    <div class="category row nomargin-x">
+      <a class="category-item 
+          list-group-item category-item-action col-10 col-md-11 col-xm-11" title="算子与GPU体系"
+        id="heading-ca97766ecc375fdbc804c91cd8be424c" role="tab" data-toggle="collapse" href="#collapse-ca97766ecc375fdbc804c91cd8be424c"
+        aria-expanded="true"
+      >
+        算子与GPU体系
+        <span class="list-group-count">(6)</span>
+        <i class="iconfont icon-arrowright"></i>
+      </a>
+      
+      <div class="category-collapse collapse show" id="collapse-ca97766ecc375fdbc804c91cd8be424c"
+           role="tabpanel" aria-labelledby="heading-ca97766ecc375fdbc804c91cd8be424c">
+        
+        
+          
+  <div class="category-post-list">
+    
+    
+      
+      
+        <a href="/2026/05/0bfbf489674c.html" title="CUDA编程教程(1)：GPU架构与编程模型"
+           class="list-group-item list-group-item-action
+           ">
+          <span class="category-post">CUDA编程教程(1)：GPU架构与编程模型</span>
+        </a>
+      
+    
+      
+      
+        <a href="/2026/05/c49ad73ca651.html" title="CUDA编程教程(2)：内存模型与CUDA代码写法"
+           class="list-group-item list-group-item-action
+           active">
+          <span class="category-post">CUDA编程教程(2)：内存模型与CUDA代码写法</span>
+        </a>
+      
+    
+      
+      
+        <a href="/2026/05/ecf4e17df148.html" title="CUDA编程教程(3)：编译体系与工程化"
+           class="list-group-item list-group-item-action
+           ">
+          <span class="category-post">CUDA编程教程(3)：编译体系与工程化</span>
+        </a>
+      
+    
+      
+      
+        <a href="/2026/05/c5603aa38b32.html" title="CUDA编程教程(4)：调试与错误排查实战"
+           class="list-group-item list-group-item-action
+           ">
+          <span class="category-post">CUDA编程教程(4)：调试与错误排查实战</span>
+        </a>
+      
+    
+      
+      
+        <a href="/2026/05/31115897dc11.html" title="CUDA编程教程(5)：经典算子阅读与修改"
+           class="list-group-item list-group-item-action
+           ">
+          <span class="category-post">CUDA编程教程(5)：经典算子阅读与修改</span>
+        </a>
+      
+    
+      
+      
+        <a href="/2026/12/9c72b46fcead.html" title="从一个 Sum Kernel 挖透 Triton 调优与 Autotune"
+           class="list-group-item list-group-item-action
+           ">
+          <span class="category-post">从一个 Sum Kernel 挖透 Triton 调优与 Autotune</span>
+        </a>
+      
+    
+  </div>
+
+        
+      </div>
+    </div>
+  
+</div>
+
+
+  </aside>
+
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <!-- SEO header -->
+            <h1 style="display: none">CUDA编程教程(2)：内存模型与CUDA代码写法</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p><strong>系列导航</strong>：<a href="/2026/05/0bfbf489674c.html">1. GPU架构与编程模型</a> | <a href="/2026/05/ecf4e17df148.html">3. 编译体系与工程化</a> | <a href="/2026/05/c5603aa38b32.html">4. 调试与错误排查</a> | <a href="/2026/05/31115897dc11.html">5. 经典算子阅读修改</a></p>
+</blockquote>
+<p>GPU 内存层级：寄存器最快，shared memory 次之，global memory 最慢。下面直接看每种内存在 CUDA 里怎么声明、怎么写、怎么排查问题。</p>
+<hr>
+<h2 id="各种内存在代码里长什么样"><a href="#各种内存在代码里长什么样" class="headerlink" title="各种内存在代码里长什么样"></a>各种内存在代码里长什么样</h2><figure class="highlight reasonml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs reasonml">速度: 寄存器 &gt;&gt; Shared Memory &gt;&gt; Constant &gt;&gt; Global (HBM)<br><br>声明方式:<br>  <span class="hljs-built_in">float</span> x;                     <span class="hljs-comment">// 局部变量 → 编译器尽量放寄存器</span><br>  __shared__ <span class="hljs-built_in">float</span> tile<span class="hljs-literal">[<span class="hljs-number">256</span>]</span>;  <span class="hljs-comment">// block 内共享，SM 的 SRAM 上</span><br>  __constant__ <span class="hljs-built_in">float</span> w<span class="hljs-literal">[<span class="hljs-number">64</span>]</span>;    <span class="hljs-comment">// 全局只读，带专用 cache</span><br>  cuda<span class="hljs-constructor">Malloc(&amp;<span class="hljs-params">ptr</span>, <span class="hljs-params">bytes</span>)</span>;     <span class="hljs-comment">// HBM，所有 SM 可读写</span><br></code></pre></td></tr></table></figure>
+
+<p>目标：<strong>把频繁复用的数据从 Global 搬到 Shared 或寄存器，每搬一级延迟降 5-10 倍。</strong></p>
+<hr>
+<h2 id="Global-Memory：Coalesced-Access"><a href="#Global-Memory：Coalesced-Access" class="headerlink" title="Global Memory：Coalesced Access"></a>Global Memory：Coalesced Access</h2><h3 id="规则极简版"><a href="#规则极简版" class="headerlink" title="规则极简版"></a>规则极简版</h3><blockquote>
+<p><strong>同一个 warp 的 32 个线程，如果访问的物理地址在 128 字节连续范围内，就能合并成 1 次 memory transaction。</strong></p>
+</blockquote>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs cuda">// ✅ stride-1：coalesced。thread i 读 a[i]<br>float x = a[blockIdx.x * blockDim.x + threadIdx.x];<br><br>// ✅ stride-1（矩阵按行）：coalesced<br>int row = blockIdx.x;<br>float x = matrix[row * N + threadIdx.x];  // 连续线程读同一行相邻列<br><br>// ❌ stride-N（矩阵按列）：非 coalesced，灾难<br>float x = matrix[threadIdx.x * N + col];  // 连续线程读不同行的同一列<br>// 后果：带宽利用率可能从 90% 掉到 3%<br></code></pre></td></tr></table></figure>
+
+<h3 id="为什么会掉那么多"><a href="#为什么会掉那么多" class="headerlink" title="为什么会掉那么多"></a>为什么会掉那么多</h3><p>A100 HBM 带宽约 2 TB&#x2F;s，但只有 coalesced 访问才接近这个数字。stride-N 访问让每次 transaction 只用到 cache line 里的 4 bytes，其余 124 bytes 浪费了——32 次 transaction 只读了你需要的 128 bytes，有效带宽 &#x2F; 实际传输 ≈ 1&#x2F;32。</p>
+<h3 id="修复方案"><a href="#修复方案" class="headerlink" title="修复方案"></a>修复方案</h3><p><strong>方案 A：SoA 替代 AoS</strong></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs cuda">// 不要用<br>struct Particle &#123; float x, y, z, vx, vy, vz; &#125;;  // AoS，warp 内无法 stride-1<br><br>// 改用<br>float *px, *py, *pz, *pvx, *pvy, *pvz;   // SoA，每个数组都 stride-1<br></code></pre></td></tr></table></figure>
+
+<p><strong>方案 B：Shared Memory 转置</strong></p>
+<hr>
+<h2 id="Shared-Memory"><a href="#Shared-Memory" class="headerlink" title="Shared Memory"></a>Shared Memory</h2><h3 id="声明和使用"><a href="#声明和使用" class="headerlink" title="声明和使用"></a>声明和使用</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs cuda">__global__ void tiled_kernel(const float *in, float *out, int n) &#123;<br>    __shared__ float tile[256];<br><br>    int tid = threadIdx.x;<br>    int gid = blockIdx.x * blockDim.x + threadIdx.x;<br><br>    // 协作加载<br>    tile[tid] = (gid &lt; n) ? in[gid] : 0.0f;<br>    __syncthreads();<br><br>    // 在 shared memory 上反复计算<br>    float acc = 0;<br>    for (int i = 0; i &lt; 256; i++) acc += tile[i];<br><br>    if (gid &lt; n) out[gid] = acc;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>假设每个元素被 block 内所有线程读了 N 次。不用 shared memory：N × 400 cycles。用了 shared memory：400 + N × 30 cycles。</p>
+<h3 id="Dynamic-Shared-Memory"><a href="#Dynamic-Shared-Memory" class="headerlink" title="Dynamic Shared Memory"></a>Dynamic Shared Memory</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs cuda">// launch 时指定大小<br>kernel&lt;&lt;&lt;grid, block, tile_size * sizeof(float)&gt;&gt;&gt;(...);<br><br>// kernel 内<br>extern __shared__ float tile[];<br></code></pre></td></tr></table></figure>
+
+<h3 id="Bank-Conflict"><a href="#Bank-Conflict" class="headerlink" title="Bank Conflict"></a>Bank Conflict</h3><p>Shared memory 按 4 字节切分成 32 个 bank。同一 warp 访问同一 bank 的不同地址 → 串行。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><code class="hljs cuda">// ❌ thread i 读 tile[32 * i]：所有线程命中 bank 0 → 32-way conflict<br>float x = tile[threadIdx.x * 32];<br><br>// ✅ stride-1：无冲突<br>float x = tile[threadIdx.x];<br><br>// ✅ 修复：padding<br>__shared__ float tile[32][32 + 1];  // 32+1=33，33和32互质 → 冲突消失<br></code></pre></td></tr></table></figure>
+
+<p>规则：block 内按 <code>threadIdx.x</code> 递增的访问不要产生 stride 为 32 倍数的地址间隔。产生了就加 padding。</p>
+<hr>
+<h2 id="Constant-Memory"><a href="#Constant-Memory" class="headerlink" title="Constant Memory"></a>Constant Memory</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><code class="hljs cuda">__constant__ float weights[256];  // 最多 64 KB<br>cudaMemcpyToSymbol(weights, h_weights, sizeof(weights));<br></code></pre></td></tr></table></figure>
+
+<p>warp 内所有线程读<strong>同一地址</strong> → 1 cycle 广播。读不同地址 → 退化为串行。</p>
+<p>适用：卷积核权重、scale&#x2F;bias 等 warp 内一致的参数。</p>
+<hr>
+<h2 id="Tiling-实战：GEMM"><a href="#Tiling-实战：GEMM" class="headerlink" title="Tiling 实战：GEMM"></a>Tiling 实战：GEMM</h2><h3 id="Naive-版本"><a href="#Naive-版本" class="headerlink" title="Naive 版本"></a>Naive 版本</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><code class="hljs cuda">__global__ void matmul_naive(const float *A, const float *B, float *C, int N) &#123;<br>    int row = blockIdx.y * blockDim.y + threadIdx.y;<br>    int col = blockIdx.x * blockDim.x + threadIdx.x;<br><br>    if (row &lt; N &amp;&amp; col &lt; N) &#123;<br>        float sum = 0.0f;<br>        for (int k = 0; k &lt; N; k++) &#123;<br>            sum += A[row * N + k] * B[k * N + col];<br>        &#125;<br>        C[row * N + col] = sum;<br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>A（stride-1 ✓），B（stride-N ✗）。</p>
+<h3 id="Tiled-版本"><a href="#Tiled-版本" class="headerlink" title="Tiled 版本"></a>Tiled 版本</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br></pre></td><td class="code"><pre><code class="hljs cuda">#define TILE 16<br><br>__global__ void matmul_tiled(const float *A, const float *B, float *C, int N) &#123;<br>    __shared__ float As[TILE][TILE];<br>    __shared__ float Bs[TILE][TILE];<br><br>    int row = blockIdx.y * TILE + threadIdx.y;<br>    int col = blockIdx.x * TILE + threadIdx.x;<br><br>    float sum = 0.0f;<br><br>    for (int t = 0; t &lt; (N + TILE - 1) / TILE; t++) &#123;<br>        int a_col = t * TILE + threadIdx.x;<br>        As[threadIdx.y][threadIdx.x] =<br>            (row &lt; N &amp;&amp; a_col &lt; N) ? A[row * N + a_col] : 0.0f;<br><br>        int b_row = t * TILE + threadIdx.y;<br>        Bs[threadIdx.y][threadIdx.x] =<br>            (b_row &lt; N &amp;&amp; col &lt; N) ? B[b_row * N + col] : 0.0f;<br><br>        __syncthreads();<br><br>        for (int k = 0; k &lt; TILE; k++) &#123;<br>            sum += As[threadIdx.y][k] * Bs[k][threadIdx.x];<br>        &#125;<br>        __syncthreads();<br>    &#125;<br><br>    if (row &lt; N &amp;&amp; col &lt; N) C[row * N + col] = sum;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>每个 global 读被 256 个线程复用，global read &#x2F; 16。B 的 stride-N 也解决了（搬到 shared 后 stride-1）。</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Global read</th>
+<th>B 模式</th>
+<th>估算带宽</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Naive</td>
+<td>2N³</td>
+<td>stride-N</td>
+<td>~50 GB&#x2F;s</td>
+</tr>
+<tr>
+<td>Tiled 16×16</td>
+<td>2N³&#x2F;16</td>
+<td>stride-1</td>
+<td>~1.2 TB&#x2F;s</td>
+</tr>
+</tbody></table>
+<p><strong>tiling 不是在优化计算，是在优化访存。</strong> 计算量没变，但计算发生在离 ALU 近得多的存储层级上。</p>
+<hr>
+<h2 id="Occupancy：从-Kernel-代码反推"><a href="#Occupancy：从-Kernel-代码反推" class="headerlink" title="Occupancy：从 Kernel 代码反推"></a>Occupancy：从 Kernel 代码反推</h2><p>Occupancy &#x3D; SM 上活跃 warp &#x2F; 最大 warp。从 kernel 代码直接算：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><code class="hljs bash">nvcc --ptxas-options=-v kernel.cu<br><span class="hljs-comment"># 输出: Used 64 registers, 8192 bytes smem</span><br></code></pre></td></tr></table></figure>
+
+<figure class="highlight tap"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><code class="hljs tap">A100:<span class="hljs-number"> 65536 </span>regs/SM,<span class="hljs-number"> 164 </span>KB smem/SM, block=256 threads<br><br>每个 block:<br>  regs  = ceil(64 ×<span class="hljs-number"> 256 </span>/ 256) ×<span class="hljs-number"> 256 </span>=<span class="hljs-number"> 16384 </span> (256-register 对齐)<br>  smem  =<span class="hljs-number"> 8192 </span>bytes =<span class="hljs-number"> 8 </span>KB<br><br>每个 SM 最多:<br>  regs 限制:<span class="hljs-number"> 65536 </span>/<span class="hljs-number"> 16384 </span>=<span class="hljs-number"> 4 </span>blocks<br>  smem 限制:<span class="hljs-number"> 164 </span>/<span class="hljs-number"> 8 </span>=<span class="hljs-number"> 20 </span>blocks<br>  → min =<span class="hljs-number"> 4 </span>blocks =<span class="hljs-number"> 32 </span>warps/SM<br><br>Occupancy =<span class="hljs-number"> 32 </span>/<span class="hljs-number"> 64 </span>= 50%<br></code></pre></td></tr></table></figure>
+
+<p>50% 对大部分 kernel 足够。提升方法：更小的 block（128）、减少 smem、<code>__launch_bounds__</code>。</p>
+<hr>
+<h2 id="实操-Checklist"><a href="#实操-Checklist" class="headerlink" title="实操 Checklist"></a>实操 Checklist</h2><figure class="highlight pgsql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><code class="hljs pgsql">□ <span class="hljs-keyword">global</span> <span class="hljs-keyword">read</span>/<span class="hljs-keyword">write</span> 是 stride<span class="hljs-number">-1</span>？<br>□ 复用 &gt; <span class="hljs-number">2</span> 次的数据搬进 shared memory？<br>□ shared memory 有 stride<span class="hljs-number">-32</span> 倍数的访问？（→ bank <span class="hljs-keyword">conflict</span>）<br>□ 每次 shared <span class="hljs-keyword">write</span> 后、<span class="hljs-keyword">read</span> 前有 __syncthreads()？<br>□ 寄存器 spill 了？（<span class="hljs-comment">--ptxas-options=-v）</span><br>□ occupancy &gt; <span class="hljs-number">50</span>%？<br></code></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="下篇文章"><a href="#下篇文章" class="headerlink" title="下篇文章"></a>下篇文章</h2><p><a href="/2026/05/ecf4e17df148.html">第三篇：编译体系与工程化</a> — nvcc 到底在干什么、CMake 怎么配 CUDA 项目、5 种最常见的编译错误和修复方法。</p>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E7%AE%97%E5%AD%90%E4%B8%8EGPU%E4%BD%93%E7%B3%BB/" class="category-chain-item">算子与GPU体系</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/CUDA/">#CUDA</a>
+      
+        <a href="/tags/GPU/">#GPU</a>
+      
+        <a href="/tags/%E5%86%85%E5%AD%98%E4%BC%98%E5%8C%96/">#内存优化</a>
+      
+        <a href="/tags/Shared-Memory/">#Shared Memory</a>
+      
+        <a href="/tags/Coalescing/">#Coalescing</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>CUDA编程教程(2)：内存模型与CUDA代码写法</div>
+      <div>https://rfvscj.github.io/2026/05/c49ad73ca651.html</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>rfvscj</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年5月15日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/05/0bfbf489674c.html" title="CUDA编程教程(1)：GPU架构与编程模型">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">CUDA编程教程(1)：GPU架构与编程模型</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/05/ecf4e17df148.html" title="CUDA编程教程(3)：编译体系与工程化">
+                        <span class="hidden-mobile">CUDA编程教程(3)：编译体系与工程化</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+  
+</div>
+
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.0/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.18.2/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    window.tocbot.init(Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc));
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/4.3.1/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

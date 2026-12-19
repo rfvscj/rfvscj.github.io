@@ -1,0 +1,892 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="google-site-verification" content="R-IdNbP9VV6M5omk5_9W5-Kt2CwI5CPpGKpzJeQ87jU" />
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/icon_ren.png">
+  <link rel="icon" href="/img/icon_ren.png">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#14213d">
+  <meta name="author" content="rfvscj">
+  <meta name="keywords" content="AI Infra, LLM Inference, 推理框架, 推理调度, vLLM, SGLang, TensorRT-LLM, KV Cache, Continuous Batching, PD分离, CUDA, GPU">
+  
+    <meta name="description" content="拿到一个别人的 reduction&#x2F;matmul&#x2F;softmax kernel，能看懂每段在干什么，能在不改坏性能的前提下做局部修改。关键是学会读 kernel 的结构模式。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="CUDA编程教程(5)：经典算子阅读与修改">
+<meta property="og:url" content="https://rfvscj.github.io/2026/05/31115897dc11.html">
+<meta property="og:site_name" content="叔莫少州令">
+<meta property="og:description" content="拿到一个别人的 reduction&#x2F;matmul&#x2F;softmax kernel，能看懂每段在干什么，能在不改坏性能的前提下做局部修改。关键是学会读 kernel 的结构模式。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://rfvscj.github.io/img/bg3.png">
+<meta property="article:published_time" content="2026-05-15T04:00:00.000Z">
+<meta property="article:modified_time" content="2026-05-15T04:00:00.000Z">
+<meta property="article:author" content="rfvscj">
+<meta property="article:tag" content="CUDA">
+<meta property="article:tag" content="MatMul">
+<meta property="article:tag" content="Reduction">
+<meta property="article:tag" content="Softmax">
+<meta property="article:tag" content="算子优化">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://rfvscj.github.io/img/bg3.png">
+  
+  
+  
+  <title>CUDA编程教程(5)：经典算子阅读与修改 - 叔莫少州令</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/font_1749284_hj8rtnfg7um.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/font_1736178_lbnruvf0jn.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+  
+<link rel="stylesheet" href="/css/custom-theme.css">
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"rfvscj.github.io","root":"/","version":"1.9.4","typing":{"enable":false,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":1},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":null,"gtag":null,"tencent":{"sid":null,"cid":null},"woyaola":null,"cnzz":null,"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false}},"search_path":"/local-search.xml"};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.1"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 52vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>叔莫少州令</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/start/">
+                <i class="iconfont icon-list"></i>
+                <span>导读</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/">
+                <i class="iconfont icon-category-fill"></i>
+                <span>专题</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>文章</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/guide/">
+                <i class="iconfont icon-list"></i>
+                <span>维护</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/bg3.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.46)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle">CUDA编程教程(5)：经典算子阅读与修改</span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-05-15 12:00" pubdate>
+          2026年5月15日 中午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          6.1k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          51 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+</div>
+
+    <script src="https://fastly.jsdelivr.net/npm/live2d-widgets@1.0.0/dist/autoload.js"></script>
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar category-bar" style="margin-right: -1rem">
+    
+
+
+
+
+
+<div class="category-list">
+  
+  
+    
+    
+    
+    <div class="category row nomargin-x">
+      <a class="category-item 
+          list-group-item category-item-action col-10 col-md-11 col-xm-11" title="算子与GPU体系"
+        id="heading-ca97766ecc375fdbc804c91cd8be424c" role="tab" data-toggle="collapse" href="#collapse-ca97766ecc375fdbc804c91cd8be424c"
+        aria-expanded="true"
+      >
+        算子与GPU体系
+        <span class="list-group-count">(6)</span>
+        <i class="iconfont icon-arrowright"></i>
+      </a>
+      
+      <div class="category-collapse collapse show" id="collapse-ca97766ecc375fdbc804c91cd8be424c"
+           role="tabpanel" aria-labelledby="heading-ca97766ecc375fdbc804c91cd8be424c">
+        
+        
+          
+  <div class="category-post-list">
+    
+    
+      
+      
+        <a href="/2026/05/0bfbf489674c.html" title="CUDA编程教程(1)：GPU架构与编程模型"
+           class="list-group-item list-group-item-action
+           ">
+          <span class="category-post">CUDA编程教程(1)：GPU架构与编程模型</span>
+        </a>
+      
+    
+      
+      
+        <a href="/2026/05/c49ad73ca651.html" title="CUDA编程教程(2)：内存模型与CUDA代码写法"
+           class="list-group-item list-group-item-action
+           ">
+          <span class="category-post">CUDA编程教程(2)：内存模型与CUDA代码写法</span>
+        </a>
+      
+    
+      
+      
+        <a href="/2026/05/ecf4e17df148.html" title="CUDA编程教程(3)：编译体系与工程化"
+           class="list-group-item list-group-item-action
+           ">
+          <span class="category-post">CUDA编程教程(3)：编译体系与工程化</span>
+        </a>
+      
+    
+      
+      
+        <a href="/2026/05/c5603aa38b32.html" title="CUDA编程教程(4)：调试与错误排查实战"
+           class="list-group-item list-group-item-action
+           ">
+          <span class="category-post">CUDA编程教程(4)：调试与错误排查实战</span>
+        </a>
+      
+    
+      
+      
+        <a href="/2026/05/31115897dc11.html" title="CUDA编程教程(5)：经典算子阅读与修改"
+           class="list-group-item list-group-item-action
+           active">
+          <span class="category-post">CUDA编程教程(5)：经典算子阅读与修改</span>
+        </a>
+      
+    
+      
+      
+        <a href="/2026/12/9c72b46fcead.html" title="从一个 Sum Kernel 挖透 Triton 调优与 Autotune"
+           class="list-group-item list-group-item-action
+           ">
+          <span class="category-post">从一个 Sum Kernel 挖透 Triton 调优与 Autotune</span>
+        </a>
+      
+    
+  </div>
+
+        
+      </div>
+    </div>
+  
+</div>
+
+
+  </aside>
+
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <!-- SEO header -->
+            <h1 style="display: none">CUDA编程教程(5)：经典算子阅读与修改</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p><strong>系列导航</strong>：<a href="/2026/05/0bfbf489674c.html">1. GPU架构与编程模型</a> | <a href="/2026/05/c49ad73ca651.html">2. 内存模型与优化</a> | <a href="/2026/05/ecf4e17df148.html">3. 编译体系与工程化</a> | <a href="/2026/05/c5603aa38b32.html">4. 调试与错误排查</a></p>
+</blockquote>
+<p>没人会从零写 GEMM kernel。更多时候是拿到已有的 kernel，需要加 bias、改 precision、换数据排布。用三种最常见算子演示怎么读、怎么改。</p>
+<hr>
+<h2 id="阅读-Kernel-的通用策略"><a href="#阅读-Kernel-的通用策略" class="headerlink" title="阅读 Kernel 的通用策略"></a>阅读 Kernel 的通用策略</h2><p>任何 kernel 都可以按这个顺序拆解：</p>
+<figure class="highlight markdown"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs markdown"><span class="hljs-bullet">1.</span> 看函数签名：输入输出是什么，维度怎么传<br><span class="hljs-bullet">2.</span> 看线程索引：tid/row/col 怎么算的，这是所有访存的根<br><span class="hljs-bullet">3.</span> 看 shared memory 声明：哪些数据搬到了 smem，tile 多大<br><span class="hljs-bullet">4.</span> 看加载循环：数据从 global → shared 的 pattern<br><span class="hljs-bullet">5.</span> 看计算循环：在 shared/register 上做了什么<br><span class="hljs-bullet">6.</span> 看写回：结果从 register → global 的 pattern<br><span class="hljs-bullet">7.</span> 看边界处理：尤其是 n 不是 tile 倍数时怎么处理<br></code></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="算子一：Reduction（归约）"><a href="#算子一：Reduction（归约）" class="headerlink" title="算子一：Reduction（归约）"></a>算子一：Reduction（归约）</h2><p>Reduction 是把数组归约成一个值（sum &#x2F; max &#x2F; norm）。几乎所有 ML 框架的 loss、normalization 都用到它。</p>
+<h3 id="能跑的-Naive-版本"><a href="#能跑的-Naive-版本" class="headerlink" title="能跑的 Naive 版本"></a>能跑的 Naive 版本</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br></pre></td><td class="code"><pre><code class="hljs cuda">// 每个 block 归约一部分数据，结果存 partial[]<br>__global__ void reduce_naive(const float *input, float *partial, int n) &#123;<br>    int tid = blockIdx.x * blockDim.x + threadIdx.x;<br>    int ti  = threadIdx.x;<br><br>    __shared__ float smem[256];<br><br>    // 1. 加载：每个线程读一个元素<br>    smem[ti] = (tid &lt; n) ? input[tid] : 0.0f;<br>    __syncthreads();<br><br>    // 2. 归约：blockDim.x 次折半<br>    for (int s = blockDim.x / 2; s &gt; 0; s &gt;&gt;= 1) &#123;<br>        if (ti &lt; s) &#123;<br>            smem[ti] += smem[ti + s];<br>        &#125;<br>        __syncthreads();<br>    &#125;<br><br>    // 3. 写回：只有线程 0 写 block 的部分和<br>    if (ti == 0) &#123;<br>        partial[blockIdx.x] = smem[0];<br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<h3 id="常见修改场景"><a href="#常见修改场景" class="headerlink" title="常见修改场景"></a>常见修改场景</h3><p><strong>场景 A：”把这个 sum reduction 改成 max reduction”</strong></p>
+<p>只需要改两行：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs cuda">// 原来: smem[ti] += smem[ti + s];<br>// 改成: smem[ti] = fmaxf(smem[ti], smem[ti + s]);<br><br>// 原来: smem[ti] = (tid &lt; n) ? input[tid] : 0.0f;<br>// 改成: smem[ti] = (tid &lt; n) ? input[tid] : -INFINITY;  // max 的 identity<br></code></pre></td></tr></table></figure>
+
+<p><strong>场景 B：”数组大小是动态的，不只 256 的倍数”</strong></p>
+<p>在原代码中，<code>blockDim.x</code> 是编译期模板参数或固定值。要让 n 可变，关键是：</p>
+<ul>
+<li>加载时的边界检查已经写好了：<code>(tid &lt; n) ? input[tid] : 0.0f</code></li>
+<li>调用的地方需要处理 partial 数组的二次归约（如果 block 数 &gt; 1）</li>
+</ul>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><code class="hljs cuda">// 典型调用模式<br>int threads = 256;<br>int blocks = min((n + threads - 1) / threads, MAX_BLOCKS);<br>reduce_kernel&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(d_input, d_partial, n);<br><br>// 如果 blocks &gt; 1，需要再调用一次 reduce_kernel 归约 partial<br>if (blocks &gt; 1) &#123;<br>    reduce_kernel&lt;&lt;&lt;1, threads&gt;&gt;&gt;(d_partial, d_result, blocks);<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p><strong>场景 C：”想加一个 scale&#x2F;shift（如 RMSNorm 的 reduction）”</strong></p>
+<p>在加载阶段改，不要动归约逻辑：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs cuda">// 原来: smem[ti] = (tid &lt; n) ? input[tid] : 0.0f;<br>// 改成: 在 load 和 reduce 之间插一步<br>float val = (tid &lt; n) ? input[tid] : 0.0f;<br>val = val * scale + shift;  // 加变换<br>smem[ti] = val * val;  // 如果要算平方和<br>__syncthreads();<br>// ... 后面的 reduction 不用动<br></code></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="算子二：GEMM（矩阵乘法）"><a href="#算子二：GEMM（矩阵乘法）" class="headerlink" title="算子二：GEMM（矩阵乘法）"></a>算子二：GEMM（矩阵乘法）</h2><h3 id="能跑的-Tiled-版本（复习-注释版）"><a href="#能跑的-Tiled-版本（复习-注释版）" class="headerlink" title="能跑的 Tiled 版本（复习+注释版）"></a>能跑的 Tiled 版本（复习+注释版）</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br></pre></td><td class="code"><pre><code class="hljs cuda">#define TILE 16<br><br>__global__ void sgemm_tiled(<br>    const float *A, const float *B, float *C,<br>    int M, int N, int K)<br>&#123;<br>    // --- 1. 线程索引 ---<br>    int row = blockIdx.y * TILE + threadIdx.y;  // C 的行 = A 的行<br>    int col = blockIdx.x * TILE + threadIdx.x;  // C 的列 = B 的列<br><br>    // --- 2. shared memory ---<br>    __shared__ float As[TILE][TILE];<br>    __shared__ float Bs[TILE][TILE];<br><br>    float sum = 0.0f;<br><br>    // --- 3. 遍历 K 维度的 tile ---<br>    for (int t = 0; t &lt; (K + TILE - 1) / TILE; t++) &#123;<br>        // 4a. 从 A 加载 tile: (row, t*TILE+tx)<br>        int a_col = t * TILE + threadIdx.x;<br>        As[threadIdx.y][threadIdx.x] =<br>            (row &lt; M &amp;&amp; a_col &lt; K) ? A[row * K + a_col] : 0.0f;<br><br>        // 4b. 从 B 加载 tile: (t*TILE+ty, col)<br>        int b_row = t * TILE + threadIdx.y;<br>        Bs[threadIdx.y][threadIdx.x] =<br>            (b_row &lt; K &amp;&amp; col &lt; N) ? B[b_row * N + col] : 0.0f;<br><br>        __syncthreads();<br><br>        // 5. tile 内乘加<br>        for (int k = 0; k &lt; TILE; k++) &#123;<br>            sum += As[threadIdx.y][k] * Bs[k][threadIdx.x];<br>        &#125;<br>        __syncthreads();<br>    &#125;<br><br>    // --- 6. 写回 ---<br>    if (row &lt; M &amp;&amp; col &lt; N) &#123;<br>        C[row * N + col] = sum;<br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<h3 id="阅读要点"><a href="#阅读要点" class="headerlink" title="阅读要点"></a>阅读要点</h3><ul>
+<li><p><strong>为什么 <code>As[threadIdx.y][threadIdx.x]</code> 而不是 <code>As[threadIdx.x][threadIdx.y]</code>？</strong><br>因为每个线程负责加载一个元素。<code>threadIdx.y</code> 和 <code>threadIdx.x</code> 组成 2D 映射，<code>As[ty][tx]</code> 对应 A 矩阵的 <code>(row, t*TILE+tx)</code> 位置。行由 ty 决定，列由 tx 决定。</p>
+</li>
+<li><p><strong>为什么 tile 大小选 16？</strong><br>16×16×4 bytes &#x3D; 1024 bytes per tile。两个 tile 共用 2 KB. 远小于 shared memory 上限。更大的 tile 不一定更好——tile 越大，block 内线程数也要相应增大（16×16&#x3D;256 线程），register 压力也会上升。</p>
+</li>
+</ul>
+<h3 id="常见修改场景-1"><a href="#常见修改场景-1" class="headerlink" title="常见修改场景"></a>常见修改场景</h3><p><strong>场景 A：”把单精度改成半精度”</strong></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><code class="hljs cuda">// 改函数签名 float* → half*<br>// 改 TILE 可能需要调：half 算力前提下，更大的 tile 可能更有利<br>// 如果有 Tensor Core 版本，直接切 cublas 或调 wmma<br></code></pre></td></tr></table></figure>
+
+<p><strong>场景 B：”加 bias 和 ReLU”</strong></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs cuda">// 在写回前加，不碰计算逻辑<br>if (row &lt; M &amp;&amp; col &lt; N) &#123;<br>    float val = sum + bias[row];  // 加 bias<br>    C[row * N + col] = val &gt; 0 ? val : 0;  // ReLU<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p><strong>场景 C：”A 矩阵是转置的（A^T × B）”</strong></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><code class="hljs cuda">// 改 A 的加载索引即可<br>// 原来: A[row * K + (t*TILE + tx)]     // A 行优先<br>// 转置后: A[(t*TILE + tx) * M + row]  // A^T 列优先<br>// 其他全部不变<br>As[threadIdx.y][threadIdx.x] =<br>    (row &lt; M &amp;&amp; a_col &lt; K) ? A[a_col * M + row] : 0.0f;<br></code></pre></td></tr></table></figure>
+
+<blockquote>
+<p>这个场景非常常见。很多模型里 weight 是按列存还是按行存，跟你要的 GEMM 顺序不一致。只需要改 A 或 B 的<strong>索引计算</strong>，kernel 结构不变。</p>
+</blockquote>
+<hr>
+<h2 id="算子三：Softmax"><a href="#算子三：Softmax" class="headerlink" title="算子三：Softmax"></a>算子三：Softmax</h2><h3 id="安全-Softmax-的标准公式"><a href="#安全-Softmax-的标准公式" class="headerlink" title="安全 Softmax 的标准公式"></a>安全 Softmax 的标准公式</h3><p>$$
+\text{softmax}(x_i) = \frac{e^{x_i - \max(x)}}{\sum_j e^{x_j - \max(x)}}
+$$</p>
+<p>减去 max 是为了数值稳定性（否则 e^100 直接 inf）。</p>
+<h3 id="能跑的-Kernel"><a href="#能跑的-Kernel" class="headerlink" title="能跑的 Kernel"></a>能跑的 Kernel</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br></pre></td><td class="code"><pre><code class="hljs cuda">// 每行独立做 softmax，每个 block 处理一行<br>__global__ void softmax_per_row(const float *input, float *output, int cols) &#123;<br>    int tid = threadIdx.x;<br>    __shared__ float smem[1024];<br><br>    int row_start = blockIdx.x * cols;<br><br>    // 1. 加载到 shared memory<br>    smem[tid] = (tid &lt; cols) ? input[row_start + tid] : -INFINITY;<br>    __syncthreads();<br><br>    // 2. 找 max（这实际上是一个 1-block 的 max reduction）<br>    for (int s = blockDim.x / 2; s &gt; 0; s &gt;&gt;= 1) &#123;<br>        if (tid &lt; s &amp;&amp; tid + s &lt; cols) &#123;<br>            smem[tid] = fmaxf(smem[tid], smem[tid + s]);<br>        &#125;<br>        __syncthreads();<br>    &#125;<br>    float row_max = smem[0];<br>    __syncthreads();<br><br>    // 3. 恢复数值，算 exp 并再加载到 smem<br>    float val = (tid &lt; cols) ? expf(input[row_start + tid] - row_max) : 0.0f;<br>    smem[tid] = val;<br>    __syncthreads();<br><br>    // 4. sum reduction<br>    for (int s = blockDim.x / 2; s &gt; 0; s &gt;&gt;= 1) &#123;<br>        if (tid &lt; s &amp;&amp; tid + s &lt; cols) &#123;<br>            smem[tid] += smem[tid + s];<br>        &#125;<br>        __syncthreads();<br>    &#125;<br>    float row_sum = smem[0];<br>    __syncthreads();<br><br>    // 5. 归一化写回<br>    if (tid &lt; cols) &#123;<br>        output[row_start + tid] = expf(input[row_start + tid] - row_max) / row_sum;<br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<h3 id="阅读要点-1"><a href="#阅读要点-1" class="headerlink" title="阅读要点"></a>阅读要点</h3><ul>
+<li><strong>为什么同一个 smem 数组被反复使用？</strong> 因为 shared memory 很宝贵。max → exp → sum → 正常化，每一步都可以复用同一个缓冲区，只需 <code>__syncthreads()</code> 保证写后读。</li>
+<li><strong>为什么 <code>row_max</code> 和 <code>row_sum</code> 需要从 <code>smem[0]</code> 读出来放在寄存器里？</strong> 因为后续的 <code>__syncthreads()</code> 会等所有线程，但只要数据已经在寄存器里就不怕被覆盖。</li>
+</ul>
+<h3 id="Online-Softmax（知其存在，面试会问）"><a href="#Online-Softmax（知其存在，面试会问）" class="headerlink" title="Online Softmax（知其存在，面试会问）"></a>Online Softmax（知其存在，面试会问）</h3><p>上面的方式是 <strong>3-pass</strong>：一次找 max、一次算 sum、一次写回。每次都要重新从 global 读数据。</p>
+<p>Online Softmax 只用 <strong>1-pass</strong>：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs cuda">// 核心思想：同时维护 running max 和 running sum<br>// 每处理一个新元素，用旧的 max 修正旧的 sum<br>float old_max = current_max;<br>current_max = fmaxf(current_max, new_val);<br>current_sum = current_sum * expf(old_max - current_max) + expf(new_val - current_max);<br></code></pre></td></tr></table></figure>
+
+<p>实际工程中，FlashAttention 的核心就用到了这个技巧。如果你需要理解 FlashAttention 的 CUDA kernel，先搞懂 online softmax。</p>
+<hr>
+<h2 id="修改-Kernel-的安全原则"><a href="#修改-Kernel-的安全原则" class="headerlink" title="修改 Kernel 的安全原则"></a>修改 Kernel 的安全原则</h2><p>从一个能跑的 kernel 出发修改时：</p>
+<ol>
+<li><p><strong>改动索引计算 → 检查越界</strong>：改 <code>row*N + col</code> 变成 <code>col*M + row</code> 这类操作最容易出 bug。改完先跑 <code>compute-sanitizer</code>。</p>
+</li>
+<li><p><strong>改动 shared memory 用量 → 重算 occupancy</strong>：加大 tile 或加缓冲区前确认不超硬件上限。</p>
+</li>
+<li><p><strong>加 <code>__syncthreads()</code> → 确认所有线程都能走到</strong>：不能放在 <code>if (tid &lt; N)</code> 分支里，除非条件对所有线程一致。</p>
+</li>
+<li><p><strong>改计算逻辑 → 对比数值</strong>：拿小 tensor（M&#x3D;N&#x3D;K&#x3D;16 或更小）跑旧代码和新代码，<code>torch.allclose</code> 确认一致。</p>
+</li>
+<li><p><strong>改数据类型 → 注意 align</strong>：half 要 2 字节对齐，float4 要 16 字节对齐（vectorized load）：</p>
+</li>
+</ol>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs cuda">// ❌ 不能用 float* 读 half 数据<br>// half* 直接赋值没问题<br>__half val = half_ptr[tid];<br><br>// ✅ 用 float4 做向量化加载（一次读 16 bytes = 4 floats）<br>float4 v = reinterpret_cast&lt;const float4*&gt;(ptr)[tid];<br>float a = v.x, b = v.y, c = v.z, d = v.w;  // 一次 transaction 读 4 个 float<br></code></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="判断”要不要自己写-kernel”的决策树"><a href="#判断”要不要自己写-kernel”的决策树" class="headerlink" title="判断”要不要自己写 kernel”的决策树"></a>判断”要不要自己写 kernel”的决策树</h2><figure class="highlight awk"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><code class="hljs awk">这个操作 cublas<span class="hljs-regexp">/cudnn/</span>cutlass 有没有？<br>  ├─ 有 → 直接用，别写<br>  └─ 没有 → 能 fuse 到现有 kernel 里吗？<br>              ├─ 能 → 在现有 kernel 末尾加几行，别新开 kernel<br>              └─ 不能 → 这是一个新的访存密集型操作吗？<br>                          ├─ 是 → 写新 kernel，注意 tiling<br>                          └─ 否（计算密集型）→ 先写 naive kernel 测正确性<br>                                                       再考虑是否要优化<br></code></pre></td></tr></table></figure>
+
+<p>大多数时候你不需要写 kernel。更多时候你改的是索引或数值计算，不是整体架构。</p>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E7%AE%97%E5%AD%90%E4%B8%8EGPU%E4%BD%93%E7%B3%BB/" class="category-chain-item">算子与GPU体系</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/CUDA/">#CUDA</a>
+      
+        <a href="/tags/Reduction/">#Reduction</a>
+      
+        <a href="/tags/MatMul/">#MatMul</a>
+      
+        <a href="/tags/Softmax/">#Softmax</a>
+      
+        <a href="/tags/%E7%AE%97%E5%AD%90%E4%BC%98%E5%8C%96/">#算子优化</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>CUDA编程教程(5)：经典算子阅读与修改</div>
+      <div>https://rfvscj.github.io/2026/05/31115897dc11.html</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>rfvscj</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年5月15日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/05/c5603aa38b32.html" title="CUDA编程教程(4)：调试与错误排查实战">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">CUDA编程教程(4)：调试与错误排查实战</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+  
+</div>
+
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.0/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.18.2/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    window.tocbot.init(Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc));
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/4.3.1/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>
