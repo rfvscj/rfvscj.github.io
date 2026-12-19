@@ -1,6 +1,6 @@
 ---
 name: blog-manager
-description: Manage and co-author the AI Infra & LLM Inference Scheduling personal blog in rfvscj.github.io. Use for all work in this repository: Chinese guided-learning technical Q&A, outline-driven learn-while-authoring workflows, section-by-section confirmed post co-authoring, editorial de-noising and visual QA, site structure/config edits, 5-layer AI Infra taxonomy management, hybrid HTML/SVG widget polish, builds, and GitHub Pages deployment.
+description: 'Manage and co-author the AI Infra & LLM Inference Scheduling personal blog in rfvscj.github.io. Use for all work in this repository: Chinese guided-learning technical Q&A, outline-driven learn-while-authoring workflows, section-by-section confirmed post co-authoring, editorial de-noising and visual QA, site structure/config edits, 5-layer AI Infra taxonomy management, hybrid HTML/SVG widget polish, builds, and GitHub Pages deployment.'
 ---
 
 # Blog Manager
