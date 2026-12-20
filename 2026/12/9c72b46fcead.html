@@ -1,0 +1,1384 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="google-site-verification" content="R-IdNbP9VV6M5omk5_9W5-Kt2CwI5CPpGKpzJeQ87jU" />
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/icon_ren.png">
+  <link rel="icon" href="/img/icon_ren.png">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#14213d">
+  <meta name="author" content="rfvscj">
+  <meta name="keywords" content="AI Infra, LLM Inference, 推理框架, 推理调度, vLLM, SGLang, TensorRT-LLM, KV Cache, Continuous Batching, PD分离, CUDA, GPU">
+  
+    <meta name="description" content="从最简按行求和演进到工程化单阶段与两阶段（Split-N）归约，结合寄存器、128-bit 向量化、ILP 与 Occupancy 账本，讲透 Triton 编程边界与 @triton.autotune 的调优本质。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="从一个 Sum Kernel 挖透 Triton 调优与 Autotune">
+<meta property="og:url" content="https://rfvscj.github.io/2026/12/9c72b46fcead.html">
+<meta property="og:site_name" content="叔莫少州令">
+<meta property="og:description" content="从最简按行求和演进到工程化单阶段与两阶段（Split-N）归约，结合寄存器、128-bit 向量化、ILP 与 Occupancy 账本，讲透 Triton 编程边界与 @triton.autotune 的调优本质。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://rfvscj.github.io/img/bg4.png">
+<meta property="article:published_time" content="2026-12-19T09:40:00.000Z">
+<meta property="article:modified_time" content="2026-12-19T09:40:00.000Z">
+<meta property="article:author" content="rfvscj">
+<meta property="article:tag" content="Autotune">
+<meta property="article:tag" content="Reduction">
+<meta property="article:tag" content="Triton">
+<meta property="article:tag" content="算子优化">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://rfvscj.github.io/img/bg4.png">
+  
+  
+  
+  <title>从一个 Sum Kernel 挖透 Triton 调优与 Autotune - 叔莫少州令</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/font_1749284_hj8rtnfg7um.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/font_1736178_lbnruvf0jn.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+  
+<link rel="stylesheet" href="/css/custom-theme.css">
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"rfvscj.github.io","root":"/","version":"1.9.4","typing":{"enable":false,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":1},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":null,"gtag":null,"tencent":{"sid":null,"cid":null},"woyaola":null,"cnzz":null,"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false}},"search_path":"/local-search.xml"};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.1"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 52vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>叔莫少州令</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/start/">
+                <i class="iconfont icon-list"></i>
+                <span>导读</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/">
+                <i class="iconfont icon-category-fill"></i>
+                <span>专题</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>文章</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/guide/">
+                <i class="iconfont icon-list"></i>
+                <span>维护</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/bg3.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.46)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle">从一个 Sum Kernel 挖透 Triton 调优与 Autotune</span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-19 17:40" pubdate>
+          2026年12月19日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          16k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          130 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+</div>
+
+    <script src="https://fastly.jsdelivr.net/npm/live2d-widgets@1.0.0/dist/autoload.js"></script>
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <!-- SEO header -->
+            <h1 style="display: none">从一个 Sum Kernel 挖透 Triton 调优与 Autotune</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <p>本文通过一个按行求和（Row-wise <code>sum</code>）归约 Kernel，从最简实现演进到工程化单阶段与两阶段版本，梳理 Triton 的基本写法、显存边界，以及 <code>@triton.autotune</code> 到底在调什么。</p>
+<h2 id="一、最简-Sum-Kernel：先跑通-Triton"><a href="#一、最简-Sum-Kernel：先跑通-Triton" class="headerlink" title="一、最简 Sum Kernel：先跑通 Triton"></a>一、最简 Sum Kernel：先跑通 Triton</h2><p>假设输入 <code>x</code> 是连续的二维张量 <code>(M, N)</code>，且一整行能塞进单个 Block：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-keyword">import</span> torch<br><span class="hljs-keyword">import</span> triton<br><span class="hljs-keyword">import</span> triton.language <span class="hljs-keyword">as</span> tl<br><br><span class="hljs-meta">@triton.jit</span><br><span class="hljs-keyword">def</span> <span class="hljs-title function_">sum_naive_kernel</span>(<span class="hljs-params">x_ptr, out_ptr, N, BLOCK_SIZE: tl.constexpr</span>):<br>    row_idx = tl.program_id(<span class="hljs-number">0</span>)<br>    cols = tl.arange(<span class="hljs-number">0</span>, BLOCK_SIZE)<br>    mask = cols &lt; N<br>    val = tl.load(x_ptr + row_idx * N + cols, mask=mask, other=<span class="hljs-number">0.0</span>)<br>    tl.store(out_ptr + row_idx, tl.<span class="hljs-built_in">sum</span>(val, axis=<span class="hljs-number">0</span>))<br><br><span class="hljs-keyword">def</span> <span class="hljs-title function_">triton_sum_naive</span>(<span class="hljs-params">x: torch.Tensor</span>) -&gt; torch.Tensor:<br>    M, N = x.shape<br>    out = torch.empty((M,), device=x.device, dtype=x.dtype)<br>    BLOCK_SIZE = triton.next_power_of_2(N)<br>    sum_naive_kernel[(M,)](x, out, N, BLOCK_SIZE=BLOCK_SIZE)<br>    <span class="hljs-keyword">return</span> out<br></code></pre></td></tr></table></figure>
+
+<p>三个要点：</p>
+<ol>
+<li><strong>两个世界</strong>：<code>triton_sum_naive</code> 在 Host（CPU）用 <code>triton.xxx</code> 分配显存、算 <code>BLOCK_SIZE</code>、配 <code>grid</code>；<code>@triton.jit</code> 在 Device（GPU）用 <code>tl.xxx</code> 走“领工号 → 加载 → 归约 → 写回”（Kernel 内调试用 <code>tl.device_print</code>，不能用 <code>print</code>）。</li>
+<li><strong>为什么 <code>BLOCK_SIZE</code> 要是 2 的幂</strong>：<code>BLOCK_SIZE</code> 标为 <code>tl.constexpr</code>（编译期常量）且取 2 的幂，编译器才能静态分配每线程寄存器，并无分支映射到 32 线程 Warp 与折半归约指令。</li>
+<li><strong>为什么要 <code>mask</code></strong>：<code>N</code> 不是 2 的幂时，<code>mask = cols &lt; N</code> 防越界读 HBM（读串下一行或崩溃），再配 <code>other=0.0</code> 防越界槽位残留脏值污染求和。</li>
+</ol>
+<blockquote>
+<p><strong>核心概念：Block 与 <code>BLOCK_SIZE</code></strong></p>
+<p><code>grid=(M,)</code> 启动了 <code>M</code> 个独立 Block（Program），这里每个 Block 负责一行。<br><strong><code>BLOCK_SIZE</code> 始终指单个 Block 单次搬进片上的元素个数</strong>，和是否用来切分 <code>grid</code> 无关：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-comment"># 场景 A：切分 grid（多 Block 空间并行）</span><br>grid = (triton.cdiv(N, BLOCK_SIZE),)<br><span class="hljs-comment"># 场景 B：不切 grid（单 Block 块内循环或一次吃满，仍是 BLOCK_SIZE）</span><br><span class="hljs-keyword">for</span> start <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">0</span>, N, BLOCK_SIZE): ...<br></code></pre></td></tr></table></figure></blockquote>
+<p>但如果输入不是二维，该怎么写呢？</p>
+<h2 id="二、工程化单阶段-Sum：高维展平、Stride-与分块循环"><a href="#二、工程化单阶段-Sum：高维展平、Stride-与分块循环" class="headerlink" title="二、工程化单阶段 Sum：高维展平、Stride 与分块循环"></a>二、工程化单阶段 Sum：高维展平、Stride 与分块循环</h2><p>其实更多维的输入（如 <code>(B, S, D)</code> 或 <code>(B, H, S, D)</code>），工程上也是在 Host 侧用 <code>x.reshape(-1, N)</code> 拍扁成二维 <code>(M, N)</code>，复用同一套 Kernel。</p>
+<blockquote>
+<p>注：<code>reshape</code> 与 <code>view</code> 的区别在于——前几维连续可合并时两者都是零拷贝视图；前几维不连续（如 <code>transpose(0, 1)</code>）时 <code>view</code> 会直接报错，而 <code>reshape</code> 会隐式触发一次 copy kernel 拷成连续内存。</p>
+</blockquote>
+<p>下面看工程可用的单阶段实现：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-meta">@triton.jit</span><br><span class="hljs-keyword">def</span> <span class="hljs-title function_">sum_last_dim_kernel</span>(<span class="hljs-params"></span><br><span class="hljs-params">    x_ptr, out_ptr, N,</span><br><span class="hljs-params">    stride_xm, stride_xn, stride_out,</span><br><span class="hljs-params">    BLOCK_SIZE: tl.constexpr,</span><br><span class="hljs-params"></span>):<br>    row_idx = tl.program_id(<span class="hljs-number">0</span>).to(tl.int64)<br>    row_start_ptr = x_ptr + row_idx * stride_xm<br><br>    col_offsets = tl.arange(<span class="hljs-number">0</span>, BLOCK_SIZE)<br>    acc = tl.zeros((BLOCK_SIZE,), dtype=tl.float32)<br><br>    <span class="hljs-keyword">for</span> start_col <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">0</span>, N, BLOCK_SIZE):<br>        cols = start_col + col_offsets<br>        mask = cols &lt; N<br>        ptrs = row_start_ptr + cols.to(tl.int64) * stride_xn<br>        val = tl.load(ptrs, mask=mask, other=<span class="hljs-number">0.0</span>).to(tl.float32)<br>        acc += val<br><br>    row_sum = tl.<span class="hljs-built_in">sum</span>(acc, axis=<span class="hljs-number">0</span>)<br>    tl.store(<br>        out_ptr + row_idx * stride_out,<br>        row_sum.to(out_ptr.dtype.element_ty),<br>    )<br><br><span class="hljs-keyword">def</span> <span class="hljs-title function_">triton_sum</span>(<span class="hljs-params">x: torch.Tensor, dtype: torch.dtype | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span></span>) -&gt; torch.Tensor:<br>    <span class="hljs-keyword">assert</span> x.is_cuda<br>    orig_shape = x.shape<br>    N = orig_shape[-<span class="hljs-number">1</span>]<br>    x_2d = x.reshape(-<span class="hljs-number">1</span>, N)<br>    M = x_2d.shape[<span class="hljs-number">0</span>]<br><br>    out_dtype = dtype <span class="hljs-keyword">if</span> dtype <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">else</span> x.dtype<br>    out = torch.empty(orig_shape[:-<span class="hljs-number">1</span>], device=x.device, dtype=out_dtype)<br>    <span class="hljs-keyword">if</span> M == <span class="hljs-number">0</span>:<br>        <span class="hljs-keyword">return</span> out<br><br>    out_1d = out.view(-<span class="hljs-number">1</span>)  <span class="hljs-comment"># 新申请的 out 必然连续，零拷贝展平</span><br>    sum_last_dim_kernel[(M,)](<br>        x_2d, out_1d, N,<br>        x_2d.stride(<span class="hljs-number">0</span>), x_2d.stride(<span class="hljs-number">1</span>), out_1d.stride(<span class="hljs-number">0</span>),<br>        BLOCK_SIZE=<span class="hljs-number">1024</span>,<br>    )<br>    <span class="hljs-keyword">return</span> out<br></code></pre></td></tr></table></figure>
+
+<h3 id="1-为什么处处传-Stride？"><a href="#1-为什么处处传-Stride？" class="headerlink" title="1. 为什么处处传 Stride？"></a>1. 为什么处处传 Stride？</h3><ol>
+<li><strong>M 维按 <code>stride_xm</code> load</strong>：即便 <code>reshape(-1, N)</code> 零拷贝成功，物理行距也未必等于 <code>N</code>。比如从 <code>(M, 1024)</code> 切出 <code>buf[:, :1000]</code>，逻辑列数是 1000，物理行步长 <code>stride_xm</code> 仍是 1024；硬乘 <code>N</code> 会读串下一行。同时 <code>row_idx</code> 转 <code>tl.int64</code>，防止大张量偏移超过 <code>int32</code> 上限。</li>
+<li><strong>N 维（归约维）按 <code>stride_xn</code> load</strong>：转置最后一维（如 <code>x.T</code> &#x2F; <code>transpose(-2, -1)</code>）或跳步切片（如 <code>x[:, ::2]</code>）都会让归约维本身不连续（<code>stride_xn ≠ 1</code>），必须显式乘 <code>stride_xn</code> 才能取对地址。</li>
+<li><strong>新申请的 <code>out</code> 也按 <code>stride_out</code> 写回</strong>：防御性解耦。虽然这里 <code>torch.empty</code> 出的 <code>out</code> 连续（<code>stride_out == 1</code>），但传参几乎零开销；一旦外部显存池或 CUDA Graph 传入预分配切片（如 <code>stats[:, 0]</code>，<code>stride_out = 3</code>）或转置输出视图（顺手融掉 <code>.transpose().contiguous()</code>），Kernel 一行不用改就能直接支持。</li>
+</ol>
+
+<div class="ai-svg-card">
+  <div class="ai-widget-header" style="margin-bottom:0.75rem;">
+    <span class="ai-widget-badge">MEMORY LAYOUT</span>
+    <span class="ai-widget-title">非连续张量的物理显存寻址：切片空洞 vs 转置跨步</span>
+  </div>
+  <svg viewBox="0 0 720 272" role="img" aria-label="非连续张量物理显存寻址示意图：切片空洞与转置跨步">
+    <defs>
+      <marker id="arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--ai-ok)"/>
+      </marker>
+      <marker id="arr-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--ai-danger)"/>
+      </marker>
+      <marker id="arr-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--ai-accent)"/>
+      </marker>
+    </defs>
+
+    <!-- Scenario A -->
+    <text x="24" y="24" font-size="13" font-weight="700" fill="var(--ai-text-primary)">场景 A：行尾截短切片 buf[:, :3]（原宽 4 → stride_xm = 4, stride_xn = 1）</text>
+    <!-- 12 HBM cells: x=24, step=56, w=54, h=38, y=36 -->
+    <g font-family="var(--ak-mono)" text-anchor="middle">
+      <!-- Row 0: 0,1,2 -->
+      <rect x="24" y="36" width="54" height="38" rx="5" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)" stroke-width="1.3"/>
+      <text x="51" y="51" font-size="10" fill="var(--ai-text-secondary)">[0]</text>
+      <text x="51" y="67" font-size="11" font-weight="700" fill="var(--ai-accent)">r0,c0</text>
+      <rect x="80" y="36" width="54" height="38" rx="5" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)" stroke-width="1.3"/>
+      <text x="107" y="51" font-size="10" fill="var(--ai-text-secondary)">[1]</text>
+      <text x="107" y="67" font-size="11" font-weight="700" fill="var(--ai-accent)">r0,c1</text>
+      <rect x="136" y="36" width="54" height="38" rx="5" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)" stroke-width="1.3"/>
+      <text x="163" y="51" font-size="10" fill="var(--ai-text-secondary)">[2]</text>
+      <text x="163" y="67" font-size="11" font-weight="700" fill="var(--ai-accent)">r0,c2</text>
+      <!-- Hole 3 -->
+      <rect x="192" y="36" width="54" height="38" rx="5" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)" stroke-dasharray="4 3"/>
+      <text x="219" y="51" font-size="10" fill="var(--ai-text-secondary)">[3]</text>
+      <text x="219" y="67" font-size="10" fill="var(--ai-text-secondary)">空洞</text>
+      <!-- Row 1: 4,5,6 -->
+      <rect x="248" y="36" width="54" height="38" rx="5" fill="rgba(5,150,105,0.12)" stroke="var(--ai-ok)" stroke-width="1.3"/>
+      <text x="275" y="51" font-size="10" fill="var(--ai-text-secondary)">[4]</text>
+      <text x="275" y="67" font-size="11" font-weight="700" fill="var(--ai-ok)">r1,c0</text>
+      <rect x="304" y="36" width="54" height="38" rx="5" fill="rgba(5,150,105,0.12)" stroke="var(--ai-ok)" stroke-width="1.3"/>
+      <text x="331" y="51" font-size="10" fill="var(--ai-text-secondary)">[5]</text>
+      <text x="331" y="67" font-size="11" font-weight="700" fill="var(--ai-ok)">r1,c1</text>
+      <rect x="360" y="36" width="54" height="38" rx="5" fill="rgba(5,150,105,0.12)" stroke="var(--ai-ok)" stroke-width="1.3"/>
+      <text x="387" y="51" font-size="10" fill="var(--ai-text-secondary)">[6]</text>
+      <text x="387" y="67" font-size="11" font-weight="700" fill="var(--ai-ok)">r1,c2</text>
+      <!-- Hole 7 -->
+      <rect x="416" y="36" width="54" height="38" rx="5" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)" stroke-dasharray="4 3"/>
+      <text x="443" y="51" font-size="10" fill="var(--ai-text-secondary)">[7]</text>
+      <text x="443" y="67" font-size="10" fill="var(--ai-text-secondary)">空洞</text>
+      <!-- Row 2: 8,9,10 -->
+      <rect x="472" y="36" width="54" height="38" rx="5" fill="rgba(217,119,6,0.12)" stroke="var(--ai-warn)" stroke-width="1.2"/>
+      <text x="499" y="51" font-size="10" fill="var(--ai-text-secondary)">[8]</text>
+      <text x="499" y="67" font-size="11" font-weight="700" fill="var(--ai-warn)">r2,c0</text>
+      <rect x="528" y="36" width="54" height="38" rx="5" fill="rgba(217,119,6,0.12)" stroke="var(--ai-warn)" stroke-width="1.2"/>
+      <text x="555" y="51" font-size="10" fill="var(--ai-text-secondary)">[9]</text>
+      <text x="555" y="67" font-size="11" font-weight="700" fill="var(--ai-warn)">r2,c1</text>
+      <rect x="584" y="36" width="54" height="38" rx="5" fill="rgba(217,119,6,0.12)" stroke="var(--ai-warn)" stroke-width="1.2"/>
+      <text x="611" y="51" font-size="10" fill="var(--ai-text-secondary)">[10]</text>
+      <text x="611" y="67" font-size="11" font-weight="700" fill="var(--ai-warn)">r2,c2</text>
+      <!-- Hole 11 -->
+      <rect x="640" y="36" width="54" height="38" rx="5" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)" stroke-dasharray="4 3"/>
+      <text x="667" y="51" font-size="10" fill="var(--ai-text-secondary)">[11]</text>
+      <text x="667" y="67" font-size="10" fill="var(--ai-text-secondary)">空洞</text>
+    </g>
+
+    <!-- Arrows for Scenario A -->
+    <path d="M 51 78 L 51 96 L 275 96 L 275 79" fill="none" stroke="var(--ai-ok)" stroke-width="1.8" marker-end="url(#arr-ok)"/>
+    <text x="292" y="100" font-size="11.5" font-weight="600" fill="var(--ai-ok)">✓ 正确：row_idx * stride_xm = 1 × 4 = 4（精准命中第 1 行）</text>
+    <path d="M 51 96 L 51 116 L 219 116 L 219 79" fill="none" stroke="var(--ai-danger)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-err)"/>
+    <text x="292" y="120" font-size="11.5" fill="var(--ai-danger)">✗ 错误：row_idx * N = 1 × 3 = 3（踩进切片空洞，整行读错位）</text>
+
+    <line x1="24" y1="138" x2="694" y2="138" stroke="var(--ai-card-border)" stroke-width="1"/>
+
+    <!-- Scenario B -->
+    <text x="24" y="160" font-size="13" font-weight="700" fill="var(--ai-text-primary)">场景 B：转置视图 x.T（原形状 3×4 → 逻辑 4×3，stride_xm = 1, stride_xn = 4）</text>
+    <g font-family="var(--ak-mono)" text-anchor="middle">
+      <rect x="24" y="172" width="54" height="38" rx="5" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)" stroke-width="1.6"/>
+      <text x="51" y="187" font-size="10" fill="var(--ai-text-secondary)">[0]</text>
+      <text x="51" y="203" font-size="11" font-weight="700" fill="var(--ai-accent)">r0,c0</text>
+      <rect x="80" y="172" width="54" height="38" rx="5" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)"/>
+      <text x="107" y="195" font-size="10" fill="var(--ai-text-secondary)">[1]</text>
+      <rect x="136" y="172" width="54" height="38" rx="5" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)"/>
+      <text x="163" y="195" font-size="10" fill="var(--ai-text-secondary)">[2]</text>
+      <rect x="192" y="172" width="54" height="38" rx="5" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)"/>
+      <text x="219" y="195" font-size="10" fill="var(--ai-text-secondary)">[3]</text>
+
+      <rect x="248" y="172" width="54" height="38" rx="5" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)" stroke-width="1.6"/>
+      <text x="275" y="187" font-size="10" fill="var(--ai-text-secondary)">[4]</text>
+      <text x="275" y="203" font-size="11" font-weight="700" fill="var(--ai-accent)">r0,c1</text>
+      <rect x="304" y="172" width="54" height="38" rx="5" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)"/>
+      <text x="331" y="195" font-size="10" fill="var(--ai-text-secondary)">[5]</text>
+      <rect x="360" y="172" width="54" height="38" rx="5" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)"/>
+      <text x="387" y="195" font-size="10" fill="var(--ai-text-secondary)">[6]</text>
+      <rect x="416" y="172" width="54" height="38" rx="5" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)"/>
+      <text x="443" y="195" font-size="10" fill="var(--ai-text-secondary)">[7]</text>
+
+      <rect x="472" y="172" width="54" height="38" rx="5" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)" stroke-width="1.6"/>
+      <text x="499" y="187" font-size="10" fill="var(--ai-text-secondary)">[8]</text>
+      <text x="499" y="203" font-size="11" font-weight="700" fill="var(--ai-accent)">r0,c2</text>
+      <rect x="528" y="172" width="54" height="38" rx="5" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)"/>
+      <text x="555" y="195" font-size="10" fill="var(--ai-text-secondary)">[9]</text>
+      <rect x="584" y="172" width="54" height="38" rx="5" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)"/>
+      <text x="611" y="195" font-size="10" fill="var(--ai-text-secondary)">[10]</text>
+      <rect x="640" y="172" width="54" height="38" rx="5" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)"/>
+      <text x="667" y="195" font-size="10" fill="var(--ai-text-secondary)">[11]</text>
+    </g>
+
+    <!-- Hop arcs for Scenario B -->
+    <path d="M 51 214 Q 163 246 271 215" fill="none" stroke="var(--ai-accent)" stroke-width="1.7" marker-end="url(#arr-acc)"/>
+    <path d="M 275 214 Q 387 246 495 215" fill="none" stroke="var(--ai-accent)" stroke-width="1.7" marker-end="url(#arr-acc)"/>
+    <text x="163" y="244" text-anchor="middle" font-size="11" font-family="var(--ak-mono)" font-weight="600" fill="var(--ai-accent)">+stride_xn (= 4)</text>
+    <text x="387" y="244" text-anchor="middle" font-size="11" font-family="var(--ak-mono)" font-weight="600" fill="var(--ai-accent)">+stride_xn (= 4)</text>
+    <text x="360" y="264" text-anchor="middle" font-size="11.5" fill="var(--ai-text-secondary)">逻辑第 0 行的三个元素在 HBM 中隔 4 格分布，归约维不连续（会破坏合并访存）</text>
+  </svg>
+</div>
+
+
+<h3 id="2-为什么要分块循环与-fp32-向量累加？"><a href="#2-为什么要分块循环与-fp32-向量累加？" class="headerlink" title="2. 为什么要分块循环与 fp32 向量累加？"></a>2. 为什么要分块循环与 <code>fp32</code> 向量累加？</h3><ol>
+<li><strong>固定 <code>BLOCK_SIZE</code> + <code>for</code> 循环防爆资源</strong>：若沿用 <code>next_power_of_2(N)</code>，<code>N = 100000</code> 时 <code>BLOCK_SIZE = 131072</code>，转 <code>fp32</code> 达 512 KB，直接撑爆单 SM 256 KB 寄存器上限。改成固定 <code>BLOCK_SIZE</code> 分趟滑动，即可支持任意长度 <code>N</code>。</li>
+<li><strong><code>BLOCK_SIZE</code> 与 <code>for</code> 循环的分工</strong>：<code>for</code> 循环不是 Grid 的另一个 Block 维度——<strong>Grid 负责空间并行（同时派多少个 Block），块内 <code>for</code> 循环负责时间串行（同 1 个 Block 复用固定大小的片上寄存器分趟刷完这一行）</strong>。</li>
+<li><strong>把 <code>tl.sum</code> 放到循环外（少通信）</strong>：若在循环内写 <code>row_sum += tl.sum(val, axis=0)</code>，每趟都会触发块内跨线程归约通信。把 <code>acc</code> 设为 <code>(BLOCK_SIZE,)</code> 向量，循环内只做零通信的逐元素 <code>acc += val</code>，出循环再做唯一一次 <code>tl.sum</code>。</li>
+<li><strong>转 <code>fp32</code> 累加（保精度）</strong>：<code>fp16</code> 上限仅 65504 极易溢出，<code>bf16</code> 尾数位少、长行累加会出现“大数吃小数”。全程用 <code>fp32</code> 在片上累加，写回时再按 <code>out_ptr.dtype.element_ty</code> 自适应转回目标精度（若把求和换成 <code>max</code>，尾部 <code>other</code> 需改成 <code>-float(&#39;inf&#39;)</code>）。</li>
+</ol>
+<div class="note note-info">
+            <p><strong>思考：单阶段什么时候会跑不满 GPU？</strong></p><p>至此，这个 Kernel 基本上可以工程化使用了。现在问一个问题：对于 <code>M = 4096, N = 1000</code> 和 <code>M = 10, N = 1_000_000</code>，这套 Kernel 分别会启动多少个 Block？</p><p>因为 <code>grid = (M,)</code>，前者启动 4096 个 Block，后者只启动 10 个 Block。已知<strong>一个 Block 只能跑在一个 SM 上</strong>（以 A100 的 108 个 SM 为例）：前者 4096 个 Block 排进队列，多波次（Wave）就能把整卡 SM 吃满；后者整张卡只有 10 个 SM 在干活，超过 90% 的 SM 全在空转，性能会非常差。</p><p>要解决这种“小 <code>M</code> 大 <code>N</code>”跑不满 SM 的问题，就需要下一节的两阶段归约（Split-N）。</p>
+          </div>
+
+<h2 id="三、工程化两阶段-Sum（Split-N）：小-M-大-N-怎么吃满-SM"><a href="#三、工程化两阶段-Sum（Split-N）：小-M-大-N-怎么吃满-SM" class="headerlink" title="三、工程化两阶段 Sum（Split-N）：小 M 大 N 怎么吃满 SM"></a>三、工程化两阶段 Sum（Split-N）：小 <code>M</code> 大 <code>N</code> 怎么吃满 SM</h2><p>当 <code>M</code> 远小于 SM 数量且 <code>N</code> 很大时（如全局求和 <code>M = 1</code>，或 LLM Decode 小 Batch），把归约维 <code>N</code> 横向劈成 <code>num_splits</code> 份，用二维网格 <code>grid = (M, num_splits)</code> 把所有 SM 喂满，分两步归约：</p>
+
+<div class="ai-svg-card">
+  <div class="ai-widget-header" style="margin-bottom:0.75rem;">
+    <span class="ai-widget-badge">SCHEDULING</span>
+    <span class="ai-widget-title">单阶段（时间串行）vs 两阶段 Split-N（空间并行 + 网格跨步循环）</span>
+  </div>
+  <svg viewBox="0 0 720 318" role="img" aria-label="单阶段时间串行与两阶段Split-N空间并行对比示意图">
+    <defs>
+      <marker id="arr-s2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--ai-text-secondary)"/>
+      </marker>
+    </defs>
+
+    <!-- Top Panel: Single Stage -->
+    <rect x="14" y="10" width="692" height="118" rx="10" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)"/>
+    <text x="28" y="32" font-size="12.5" font-weight="700" fill="var(--ai-text-primary)">单阶段 · grid = (M,)（大 M 场景，如 M = 4096）：1 个 Block 靠 for 循环刷完一整行</text>
+
+    <rect x="28" y="48" width="102" height="48" rx="6" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)" stroke-width="1.4"/>
+    <text x="79" y="68" text-anchor="middle" font-size="11.5" font-weight="700" font-family="var(--ak-mono)" fill="var(--ai-accent)">Block pid0</text>
+    <text x="79" y="85" text-anchor="middle" font-size="10" fill="var(--ai-text-secondary)">片上 acc (fp32)</text>
+
+    <line x1="132" y1="72" x2="152" y2="72" stroke="var(--ai-text-secondary)" stroke-width="1.4" marker-end="url(#arr-s2)"/>
+
+    <g font-family="var(--ak-mono)" text-anchor="middle">
+      <rect x="156" y="48" width="98" height="48" rx="5" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)"/>
+      <text x="205" y="68" font-size="11" font-weight="700" fill="var(--ai-accent)">t = 0</text>
+      <text x="205" y="84" font-size="10" fill="var(--ai-text-secondary)">0 .. B-1</text>
+
+      <rect x="262" y="48" width="98" height="48" rx="5" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)"/>
+      <text x="311" y="68" font-size="11" font-weight="700" fill="var(--ai-accent)">t = 1</text>
+      <text x="311" y="84" font-size="10" fill="var(--ai-text-secondary)">B .. 2B-1</text>
+
+      <rect x="368" y="48" width="98" height="48" rx="5" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)"/>
+      <text x="417" y="68" font-size="11" font-weight="700" fill="var(--ai-accent)">t = 2</text>
+      <text x="417" y="84" font-size="10" fill="var(--ai-text-secondary)">2B .. 3B-1</text>
+
+      <rect x="474" y="48" width="98" height="48" rx="5" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)" stroke-dasharray="4 3"/>
+      <text x="523" y="68" font-size="11" font-weight="700" fill="var(--ai-accent)">t = ...</text>
+      <text x="523" y="84" font-size="10" fill="var(--ai-text-secondary)">... N-1</text>
+    </g>
+
+    <line x1="576" y1="72" x2="612" y2="72" stroke="var(--ai-text-secondary)" stroke-width="1.4" marker-end="url(#arr-s2)"/>
+    <text x="594" y="64" text-anchor="middle" font-size="9.5" font-family="var(--ak-mono)" fill="var(--ai-text-secondary)">tl.sum</text>
+
+    <rect x="616" y="54" width="76" height="36" rx="6" fill="rgba(5,150,105,0.14)" stroke="var(--ai-ok)" stroke-width="1.4"/>
+    <text x="654" y="76" text-anchor="middle" font-size="11" font-weight="700" font-family="var(--ak-mono)" fill="var(--ai-ok)">out[pid0]</text>
+    <text x="364" y="114" text-anchor="middle" font-size="11" fill="var(--ai-text-secondary)">单块循环复用同一片上 acc 向量（零跨线程通信），出循环做唯一一次 tl.sum</text>
+
+    <!-- Bottom Panel: Two Stage Split-N -->
+    <rect x="14" y="142" width="692" height="166" rx="10" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)"/>
+    <text x="28" y="164" font-size="12.5" font-weight="700" fill="var(--ai-text-primary)">两阶段 Split-N（小 M 大 N，如 M = 10, N = 10⁶）：Stage 1 grid = (M, S) 跨 SM 空间并行</text>
+
+    <!-- Grid-Stride Loop row strip: 6 chunks -->
+    <g font-family="var(--ak-mono)" text-anchor="middle">
+      <rect x="28" y="182" width="64" height="38" rx="5" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)" stroke-width="1.4"/>
+      <text x="60" y="198" font-size="10.5" font-weight="700" fill="var(--ai-accent)">S0 · t0</text>
+      <text x="60" y="212" font-size="9.5" fill="var(--ai-text-secondary)">0..B-1</text>
+
+      <rect x="98" y="182" width="64" height="38" rx="5" fill="rgba(5,150,105,0.14)" stroke="var(--ai-ok)" stroke-width="1.4"/>
+      <text x="130" y="198" font-size="10.5" font-weight="700" fill="var(--ai-ok)">S1 · t0</text>
+      <text x="130" y="212" font-size="9.5" fill="var(--ai-text-secondary)">B..2B-1</text>
+
+      <rect x="168" y="182" width="64" height="38" rx="5" fill="rgba(217,119,6,0.14)" stroke="var(--ai-warn)" stroke-width="1.4"/>
+      <text x="200" y="198" font-size="10.5" font-weight="700" fill="var(--ai-warn)">S2 · t0</text>
+      <text x="200" y="212" font-size="9.5" fill="var(--ai-text-secondary)">2B..3B-1</text>
+
+      <rect x="238" y="182" width="64" height="38" rx="5" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)" stroke-width="1.4"/>
+      <text x="270" y="198" font-size="10.5" font-weight="700" fill="var(--ai-accent)">S0 · t1</text>
+      <text x="270" y="212" font-size="9.5" fill="var(--ai-text-secondary)">3B..4B-1</text>
+
+      <rect x="308" y="182" width="64" height="38" rx="5" fill="rgba(5,150,105,0.14)" stroke="var(--ai-ok)" stroke-width="1.4"/>
+      <text x="340" y="198" font-size="10.5" font-weight="700" fill="var(--ai-ok)">S1 · t1</text>
+      <text x="340" y="212" font-size="9.5" fill="var(--ai-text-secondary)">4B..5B-1</text>
+
+      <rect x="378" y="182" width="64" height="38" rx="5" fill="rgba(217,119,6,0.14)" stroke="var(--ai-warn)" stroke-width="1.4"/>
+      <text x="410" y="198" font-size="10.5" font-weight="700" fill="var(--ai-warn)">S2 · t1</text>
+      <text x="410" y="212" font-size="9.5" fill="var(--ai-text-secondary)">5B..6B-1</text>
+    </g>
+
+    <!-- Grid-stride arc for S0 -->
+    <path d="M 60 222 Q 165 248 268 223" fill="none" stroke="var(--ai-accent)" stroke-width="1.5" stroke-dasharray="4 2"/>
+    <text x="165" y="247" text-anchor="middle" font-size="10.5" font-family="var(--ak-mono)" fill="var(--ai-accent)">步长 = num_splits × BLOCK_SIZE</text>
+
+    <!-- Arrow to partial_sums -->
+    <line x1="444" y1="201" x2="460" y2="201" stroke="var(--ai-text-secondary)" stroke-width="1.4" marker-end="url(#arr-s2)"/>
+
+    <!-- partial_sums box -->
+    <rect x="464" y="176" width="98" height="72" rx="6" fill="var(--ai-card-bg)" stroke="var(--ai-card-border)" stroke-width="1.3"/>
+    <text x="513" y="193" text-anchor="middle" font-size="10.5" font-weight="700" font-family="var(--ak-mono)" fill="var(--ai-text-primary)">partial (fp32)</text>
+    <g font-family="var(--ak-mono)" text-anchor="middle" font-size="10" font-weight="700">
+      <rect x="471" y="201" width="25" height="22" rx="3" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)"/>
+      <text x="483.5" y="216" fill="var(--ai-accent)">p0</text>
+      <rect x="500.5" y="201" width="25" height="22" rx="3" fill="rgba(5,150,105,0.14)" stroke="var(--ai-ok)"/>
+      <text x="513" y="216" fill="var(--ai-ok)">p1</text>
+      <rect x="530" y="201" width="25" height="22" rx="3" fill="rgba(217,119,6,0.14)" stroke="var(--ai-warn)"/>
+      <text x="542.5" y="216" fill="var(--ai-warn)">p2</text>
+    </g>
+    <text x="513" y="240" text-anchor="middle" font-size="9.5" font-family="var(--ak-mono)" fill="var(--ai-text-secondary)">pid0*S + pid1</text>
+
+    <!-- Arrow Stage 2 -->
+    <line x1="566" y1="212" x2="614" y2="212" stroke="var(--ai-text-secondary)" stroke-width="1.4" marker-end="url(#arr-s2)"/>
+    <text x="590" y="202" text-anchor="middle" font-size="9.5" font-family="var(--ak-mono)" fill="var(--ai-text-secondary)">Stage 2</text>
+
+    <!-- Output -->
+    <rect x="618" y="194" width="76" height="36" rx="6" fill="rgba(5,150,105,0.14)" stroke="var(--ai-ok)" stroke-width="1.4"/>
+    <text x="656" y="216" text-anchor="middle" font-size="11" font-weight="700" font-family="var(--ak-mono)" fill="var(--ai-ok)">out[pid0]</text>
+
+    <!-- SM parallel legend chips -->
+    <g font-size="10.5" fill="var(--ai-text-secondary)">
+      <rect x="28" y="266" width="92" height="26" rx="5" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)"/>
+      <text x="74" y="283" text-anchor="middle" font-family="var(--ak-mono)" fill="var(--ai-accent)">S0 → SM #a</text>
+      <rect x="130" y="266" width="92" height="26" rx="5" fill="rgba(5,150,105,0.14)" stroke="var(--ai-ok)"/>
+      <text x="176" y="283" text-anchor="middle" font-family="var(--ak-mono)" fill="var(--ai-ok)">S1 → SM #b</text>
+      <rect x="232" y="266" width="92" height="26" rx="5" fill="rgba(217,119,6,0.14)" stroke="var(--ai-warn)"/>
+      <text x="278" y="283" text-anchor="middle" font-family="var(--ak-mono)" fill="var(--ai-warn)">S2 → SM #c</text>
+      <text x="338" y="283">同一行拆给多 SM 并行吃满带宽，Stage 2 直接复用单阶段 Kernel</text>
+    </g>
+  </svg>
+</div>
+
+
+<p>下面是 Stage 1 Kernel 与按 SM 数量自动路由的 Host Wrapper（Stage 2 直接复用第二节的 <code>sum_last_dim_kernel</code>）：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-meta">@triton.jit</span><br><span class="hljs-keyword">def</span> <span class="hljs-title function_">sum_stage1_kernel</span>(<span class="hljs-params"></span><br><span class="hljs-params">    x_ptr, partial_ptr, N, num_splits,</span><br><span class="hljs-params">    stride_xm, stride_xn, stride_pm, stride_pn,</span><br><span class="hljs-params">    BLOCK_SIZE: tl.constexpr,</span><br><span class="hljs-params"></span>):<br>    row_idx = tl.program_id(<span class="hljs-number">0</span>).to(tl.int64)<br>    split_id = tl.program_id(<span class="hljs-number">1</span>).to(tl.int64)<br><br>    row_start_ptr = x_ptr + row_idx * stride_xm<br>    col_offsets = tl.arange(<span class="hljs-number">0</span>, BLOCK_SIZE)<br>    acc = tl.zeros((BLOCK_SIZE,), dtype=tl.float32)<br><br>    <span class="hljs-comment"># 网格跨步循环（Grid-Stride Loop）</span><br>    start_col = split_id * BLOCK_SIZE<br>    step_col = num_splits * BLOCK_SIZE<br>    <span class="hljs-keyword">for</span> col_base <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(start_col, N, step_col):<br>        cols = col_base + col_offsets<br>        mask = cols &lt; N<br>        ptrs = row_start_ptr + cols.to(tl.int64) * stride_xn<br>        val = tl.load(ptrs, mask=mask, other=<span class="hljs-number">0.0</span>).to(tl.float32)<br>        acc += val<br><br>    local_sum = tl.<span class="hljs-built_in">sum</span>(acc, axis=<span class="hljs-number">0</span>)<br>    tl.store(<br>        partial_ptr + row_idx * stride_pm + split_id * stride_pn,<br>        local_sum,<br>    )<br><br><span class="hljs-keyword">def</span> <span class="hljs-title function_">triton_sum_smart</span>(<span class="hljs-params">x: torch.Tensor, dtype: torch.dtype | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span></span>) -&gt; torch.Tensor:<br>    <span class="hljs-keyword">assert</span> x.is_cuda<br>    orig_shape = x.shape<br>    N = orig_shape[-<span class="hljs-number">1</span>]<br>    x_2d = x.reshape(-<span class="hljs-number">1</span>, N)<br>    M = x_2d.shape[<span class="hljs-number">0</span>]<br><br>    out_dtype = dtype <span class="hljs-keyword">if</span> dtype <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">else</span> x.dtype<br>    out = torch.empty(orig_shape[:-<span class="hljs-number">1</span>], device=x.device, dtype=out_dtype)<br>    <span class="hljs-keyword">if</span> M == <span class="hljs-number">0</span>:<br>        <span class="hljs-keyword">return</span> out<br><br>    out_1d = out.view(-<span class="hljs-number">1</span>)<br>    num_sms = torch.cuda.get_device_properties(x.device).multi_processor_count<br>    BLOCK_SIZE = <span class="hljs-number">1024</span><br><br>    <span class="hljs-comment"># 每个 split 至少处理 4 * BLOCK_SIZE 个元素才值得拆分</span><br>    max_useful_splits = <span class="hljs-built_in">max</span>(<span class="hljs-number">1</span>, triton.cdiv(N, BLOCK_SIZE * <span class="hljs-number">4</span>))<br>    desired_splits = triton.cdiv(num_sms * <span class="hljs-number">4</span>, M)<br>    num_splits = <span class="hljs-built_in">min</span>(desired_splits, max_useful_splits)<br><br>    <span class="hljs-keyword">if</span> num_splits &lt;= <span class="hljs-number">1</span>:<br>        sum_last_dim_kernel[(M,)](<br>            x_2d, out_1d, N,<br>            x_2d.stride(<span class="hljs-number">0</span>), x_2d.stride(<span class="hljs-number">1</span>), out_1d.stride(<span class="hljs-number">0</span>),<br>            BLOCK_SIZE=BLOCK_SIZE,<br>        )<br>        <span class="hljs-keyword">return</span> out<br><br>    partial = torch.empty((M, num_splits), device=x.device, dtype=torch.float32)<br>    sum_stage1_kernel[(M, num_splits)](<br>        x_2d, partial, N, num_splits,<br>        x_2d.stride(<span class="hljs-number">0</span>), x_2d.stride(<span class="hljs-number">1</span>), partial.stride(<span class="hljs-number">0</span>), partial.stride(<span class="hljs-number">1</span>),<br>        BLOCK_SIZE=BLOCK_SIZE,<br>    )<br>    stage2_block = <span class="hljs-built_in">min</span>(<span class="hljs-number">1024</span>, triton.next_power_of_2(num_splits))<br>    sum_last_dim_kernel[(M,)](<br>        partial, out_1d, num_splits,<br>        partial.stride(<span class="hljs-number">0</span>), partial.stride(<span class="hljs-number">1</span>), out_1d.stride(<span class="hljs-number">0</span>),<br>        BLOCK_SIZE=stage2_block,<br>    )<br>    <span class="hljs-keyword">return</span> out<br></code></pre></td></tr></table></figure>
+
+<h3 id="1-寻址与切分"><a href="#1-寻址与切分" class="headerlink" title="1. 寻址与切分"></a>1. 寻址与切分</h3><ol>
+<li><strong>二维网格怎么算地址</strong>：维度 0 仍是一行一工，行首地址用 <code>row_idx * stride_xm</code>（不是乘 <code>BLOCK_SIZE</code>）；维度 1 是分块号 <code>split_id</code>，写 <code>partial</code> 偏移必须是 <code>row_idx * stride_pm + split_id * stride_pn</code>（连续布局即 <code>pid0 * num_splits + pid1</code>，漏加 <code>split_id</code> 会互相覆盖第 0 格）。<code>M</code> 够大时 <code>num_splits &lt;= 1</code> 自动退回单阶段，避免多一次 HBM 读写与 Launch 开销。</li>
+<li><strong>为什么用固定 <code>num_splits</code> + 网格跨步循环，而不是无循环切 <code>K = cdiv(N, BLOCK_SIZE)</code></strong>：若 <code>N = 10_000_000, BLOCK_SIZE = 1024</code>，无循环会切出 <code>K = 9766</code>，<code>partial</code> 变胖且 Stage 2 仍要循环近万次；网格跨步循环<strong>把 <code>num_splits</code> 锁定在刚好喂满 SM 的规模</strong>（几十到几百），各 split 负载均衡，Stage 2 一趟即可归约完。</li>
+</ol>
+<h3 id="2-为什么默认两阶段，而不直接-tl-atomic-add？"><a href="#2-为什么默认两阶段，而不直接-tl-atomic-add？" class="headerlink" title="2. 为什么默认两阶段，而不直接 tl.atomic_add？"></a>2. 为什么默认两阶段，而不直接 <code>tl.atomic_add</code>？</h3><p>用 <code>tl.atomic_add</code> 把 <code>local_sum</code> 直接累加进 <code>out</code> 确实也是可行方案——它能省掉一次 Kernel Launch 和 <code>partial</code> 显存分配，在争用不严重且不要求确定性时实测甚至可能更快。但通用归约库默认仍选两阶段（且 <code>partial</code> 强制用 <code>fp32</code> 防提前截断），主要是三点工程考量：① <code>M</code> 极小时几百个 Block 抢写同一个地址会在 L2 原子单元严重排队，两阶段反更稳更快（Stage 2 仅几微秒）；② 满足精度对齐的确定性要求；③ 容易泛化到 Softmax &#x2F; FlashDecoding 等多统计量联合归约（原子加写不了）。</p>
+<div class="note note-warning">
+            <p><strong>附：既然是“原子操作”，为什么反而会导致结果随机？</strong></p><p>单线程内不存在竞态，不需要原子操作；GPU 的原子操作解决的是多线程并发写同一地址的冲突（按作用域分同 Block 共享内存原子与跨 Block 全局内存原子；Triton 块内归约由 <code>tl.sum</code> 接管，手写 <code>tl.atomic_add</code> 基本都用于跨 Block 写 HBM）。</p><p><strong>原子操作只保证“互斥不丢数”，不保证“谁先谁后”</strong>。不同 SM 上的 Block 到达同一地址的先后顺序每次运行都随机，而浮点加法不满足结合律（<code>(a + b) + c ≠ a + (b + c)</code>）。以 <code>fp32</code>（约 7 位有效数字）为例：</p><ul><li>顺序 1：<code>(1e8 + (-1e8)) + 1.0 = 0.0 + 1.0 = 1.0</code></li><li>顺序 2：<code>(1e8 + 1.0) + (-1e8) = 1e8 - 1e8 = 0.0</code>（<code>1.0</code> 被大数吃掉）</li></ul><p>两阶段归约把局部和存进固定槽位 <code>partial[0..K-1]</code>，Stage 2 每次按完全固定的树状顺序汇总，因此结果 bit-wise 可复现——这也是精度对齐和确定性模式下必须禁用原子加的根本原因。</p>
+          </div>
+
+<h3 id="3-片上片外边界与调参限制"><a href="#3-片上片外边界与调参限制" class="headerlink" title="3. 片上片外边界与调参限制"></a>3. 片上片外边界与调参限制</h3><ol>
+<li><strong><code>local_sum</code> 与 <code>partial_sums</code> 的边界</strong>：<ul>
+<li><code>local_sum</code> 在片上：经 <code>tl.sum</code> 塌缩成寄存器标量，片上没有 <code>stride</code>&#x2F;连续性概念；块内归约若用到 SRAM，Bank Conflict 的 Swizzling 由 Triton 自动处理。</li>
+<li><code>partial_sums</code> 在片外 HBM：合并访存只在<strong>同一 Warp 内 32 个线程访问连续地址</strong>时触发。Stage 1 读 <code>x</code> 吃满合并加载；写 <code>partial_sums</code> 时每个 Block 仅写 1 个标量（4 B），跨 Block 不存在合并写，但读写比高达上万比一，这笔耗时可忽略。</li>
+</ul>
+</li>
+<li><strong><code>num_splits</code> 不能直接放进 Stage 1 的 <code>@triton.autotune</code></strong>：一是 <code>partial = torch.empty((M, num_splits), ...)</code> 在 Host 侧提前分配，<code>autotune</code> 不会动态改缓冲区形状；二是 <code>@triton.autotune</code> 只测单个 Kernel，看不到 <code>num_splits</code> 增大后 Stage 2 变慢的开销。工程上通常在 Host 用 SM 启发式公式计算，若需搜索则在 Host 侧打包两阶段做端到端 benchmark。</li>
+</ol>
+<p>到这里，单阶段与两阶段的算法骨架已经定型。但前面所有代码都硬编码了 <code>BLOCK_SIZE = 1024</code>，也没动过另一个关键参数 <code>num_warps</code>——下面进入底层的硬件调优账本。</p>
+<h2 id="四、硬件账本：寄存器、向量化、ILP-与-Occupancy"><a href="#四、硬件账本：寄存器、向量化、ILP-与-Occupancy" class="headerlink" title="四、硬件账本：寄存器、向量化、ILP 与 Occupancy"></a>四、硬件账本：寄存器、向量化、ILP 与 Occupancy</h2><p>Triton 默认 <code>num_warps = 4</code>。要把调优从盲猜参数变成算账，只需要算清下面四个硬件机制。</p>
+<h3 id="1-BLOCK-SIZE-越大，单线程是更轻松还是更累？"><a href="#1-BLOCK-SIZE-越大，单线程是更轻松还是更累？" class="headerlink" title="1. BLOCK_SIZE 越大，单线程是更轻松还是更累？"></a>1. <code>BLOCK_SIZE</code> 越大，单线程是更轻松还是更累？</h3><p>在 Triton 里，<code>num_warps</code> 决定单个 Block 的物理线程总数（1 Warp &#x3D; 32 线程，<code>num_warps = 4</code> 即 128 线程），<code>BLOCK_SIZE</code> 决定单趟搬运的元素个数。两者直接给出单线程负载：</p>
+<p>$$\text{单线程元素数} = \frac{\text{BLOCK\_SIZE}}{\text{num\_warps} \times 32}$$</p>
+<p>当 <code>num_warps</code> 固定时，<strong><code>BLOCK_SIZE</code> 越大，每个线程背在手里的数据越多，寄存器压力越大</strong>（不是越轻松）。例如 <code>num_warps = 4</code>、<code>BLOCK_SIZE = 8192</code> 时，每线程要负责 64 个元素——单是 <code>fp32</code> 累加器 <code>acc</code> 就占 64 个 32-bit 寄存器，加上同时存活的 <code>val</code>、指针与掩码，轻松冲到 150+ 寄存器&#x2F;线程。</p>
+<div class="note note-warning">
+            <p><strong>寄存器的两个硬件视角：Spilling vs Occupancy</strong></p><p>评估寄存器压力必须同时看两道红线（以 A100 为例）：</p><ul><li><strong>单线程逻辑上限（255 个 32-bit 寄存器）→ 管溢出（Register Spilling）</strong>：一旦单线程需求超过 255，编译器被迫把溢出的变量丢到 Local Memory（实际落到 HBM&#x2F;L2），算子瞬间多出额外显存读写，性能断崖下跌；若片上资源直接超限则会报 <code>Out of Resources</code>。</li><li><strong>单 SM 物理总池（65,536 个 32-bit 寄存器 &#x2F; 256 KB）→ 管驻留 Block 数（Occupancy）</strong>：哪怕单线程只用 160 个（远未溢出），整个 SM 也最多只能同时塞下 <code>65536 / 160 ≈ 409</code> 个线程（对 128 线程的 Block 仅能驻留 3 个，Occupancy 跌到 20%）。一旦这 3 个 Block 同时在等 HBM，SM 只能空转。</li></ul>
+          </div>
+
+<h3 id="2-128-bit-向量化加载与-ILP：为什么-1D-sum-常要拉到-1024-4096？"><a href="#2-128-bit-向量化加载与-ILP：为什么-1D-sum-常要拉到-1024-4096？" class="headerlink" title="2. 128-bit 向量化加载与 ILP：为什么 1D sum 常要拉到 1024~4096？"></a>2. 128-bit 向量化加载与 ILP：为什么 1D <code>sum</code> 常要拉到 <code>1024~4096</code>？</h3><p>GPU 底层单次最宽的加载指令是 128-bit（16 字节），即单线程一次最多搬 8 个 <code>fp16</code> 或 4 个 <code>fp32</code>。只要 <code>stride_xn == 1</code> 且起始地址&#x2F;块大小满足 16 字节对齐（必要时用 <code>tl.multiple_of</code> &#x2F; <code>tl.max_contiguous</code> 提示编译器），Triton 编译器会自动发射 <code>LDG.E.128</code> 宽加载指令。</p>
+<p>算两笔账就能看出为什么 1D <code>sum</code> 的 <code>BLOCK_SIZE</code> 往往不能太小：</p>
+<ul>
+<li><strong>吃满单条宽加载的门槛</strong>：<code>num_warps = 4</code>（128 线程）读 <code>fp16</code> 时，每人发 1 条 128-bit load（8 个 <code>fp16</code>），整块一次齐射就是 <code>128 × 8 = 1024</code> 个元素。若设 <code>BLOCK_SIZE = 256</code>，每人只搬 2 个 <code>fp16</code>（32-bit），连 128-bit 宽加载都没吃满。</li>
+<li><strong>继续拉大到 <code>2048~4096</code> 的收益</strong>：借助单线程 ILP 重叠隐藏 HBM 延迟，同时把 <code>for</code> 循环本身的分支和地址更新开销砍到 1&#x2F;4。</li>
+</ul>
+<div class="note note-info">
+            <p><strong>什么是单线程 ILP（指令级并行）？</strong></p><p>HBM 单次访存延迟约 400 个时钟周期。GPU 的 <code>LDG.E.128 R0, [addr]</code> 是<strong>非阻塞异步发射</strong>——发完指令只给目标寄存器 <code>R0</code> 打一个记分牌（Scoreboard）“数据未就绪”标记，流水线不会立刻停住。只要下一条指令 <code>LDG.E.128 R4, [addr+...]</code> 不去读 <code>R0</code>，Warp 调度器紧接着就能连续发出第 2、3、4 条，直到后面 <code>FADD</code> 真正消费 <code>R0</code> 时才停下来等。</p><p>当 <code>BLOCK_SIZE = 4096</code>、<code>num_warps = 4</code>（每人 32 个 <code>fp16</code>）时，每线程连发 4 条互不依赖的 <code>128-bit</code> load 同时在途（in-flight），把单次 400 周期的等待重叠掩盖——它与多线程切换（Occupancy）共同构成 GPU 隐藏显存延迟的两条腿。</p>
+          </div>
+
+
+<div class="ai-svg-card">
+  <div class="ai-widget-header" style="margin-bottom:0.75rem;">
+    <span class="ai-widget-badge">LATENCY HIDING</span>
+    <span class="ai-widget-title">单线程 ILP 时间轴对比：串行 1 条 Load vs 记分牌连发 4 条 Load（num_warps = 4, fp16）</span>
+  </div>
+  <svg viewBox="0 0 720 226" role="img" aria-label="单线程ILP异步发射4条128-bit Load与串行1条Load的时间轴对比">
+    <!-- Time axis header -->
+    <g font-family="var(--ak-mono)" font-size="10" fill="var(--ai-text-secondary)">
+      <line x1="126" y1="22" x2="696" y2="22" stroke="var(--ai-card-border)" stroke-width="1"/>
+      <text x="126" y="15">0</text>
+      <line x1="330" y1="18" x2="330" y2="216" stroke="var(--ai-card-border)" stroke-dasharray="3 3"/>
+      <text x="330" y="15" text-anchor="middle">~400 cycles</text>
+      <line x1="590" y1="18" x2="590" y2="216" stroke="var(--ai-card-border)" stroke-dasharray="3 3"/>
+      <text x="590" y="15" text-anchor="middle">~800 cycles</text>
+    </g>
+
+    <!-- Lane 1: BLOCK_SIZE = 1024 -->
+    <text x="16" y="54" font-size="11.5" font-weight="700" font-family="var(--ak-mono)" fill="var(--ai-text-primary)">BLOCK=1024</text>
+    <text x="16" y="70" font-size="10" fill="var(--ai-text-secondary)">每线程 1 条 Load</text>
+
+    <g font-family="var(--ak-mono)" font-size="10" text-anchor="middle">
+      <rect x="126" y="42" width="30" height="28" rx="4" fill="var(--ai-accent)" />
+      <text x="141" y="60" fill="#fff" font-weight="700">L0</text>
+
+      <rect x="158" y="42" width="170" height="28" rx="4" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)" stroke-dasharray="4 3"/>
+      <text x="243" y="60" fill="var(--ai-text-secondary)">等 HBM 返回 (~400c)</text>
+
+      <rect x="330" y="42" width="54" height="28" rx="4" fill="rgba(5,150,105,0.16)" stroke="var(--ai-ok)"/>
+      <text x="357" y="60" fill="var(--ai-ok)" font-weight="700">算+循环</text>
+
+      <rect x="388" y="42" width="30" height="28" rx="4" fill="var(--ai-accent)"/>
+      <text x="403" y="60" fill="#fff" font-weight="700">L1</text>
+
+      <rect x="420" y="42" width="170" height="28" rx="4" fill="var(--ai-card-surface)" stroke="var(--ai-card-border)" stroke-dasharray="4 3"/>
+      <text x="505" y="60" fill="var(--ai-text-secondary)">再等一轮 HBM (~400c)</text>
+
+      <rect x="592" y="42" width="54" height="28" rx="4" fill="rgba(5,150,105,0.16)" stroke="var(--ai-ok)"/>
+      <text x="619" y="60" fill="var(--ai-ok)" font-weight="700">算+循环</text>
+    </g>
+
+    <line x1="16" y1="88" x2="696" y2="88" stroke="var(--ai-card-border)" stroke-width="1"/>
+
+    <!-- Lane 2: BLOCK_SIZE = 4096 -->
+    <text x="16" y="138" font-size="11.5" font-weight="700" font-family="var(--ak-mono)" fill="var(--ai-accent)">BLOCK=4096</text>
+    <text x="16" y="154" font-size="10" fill="var(--ai-text-secondary)">每线程 4 条 Load</text>
+    <text x="16" y="169" font-size="10" fill="var(--ai-text-secondary)">(记分牌异步连发)</text>
+
+    <g font-family="var(--ak-mono)" font-size="10" text-anchor="middle">
+      <!-- L0 -->
+      <rect x="126" y="104" width="28" height="20" rx="4" fill="var(--ai-accent)"/>
+      <text x="140" y="118" fill="#fff" font-weight="700">L0</text>
+      <rect x="156" y="104" width="172" height="20" rx="4" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)"/>
+      <text x="242" y="118" fill="var(--ai-accent)">in-flight (~400c)</text>
+
+      <!-- L1 -->
+      <rect x="142" y="129" width="28" height="20" rx="4" fill="var(--ai-accent)"/>
+      <text x="156" y="143" fill="#fff" font-weight="700">L1</text>
+      <rect x="172" y="129" width="172" height="20" rx="4" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)"/>
+      <text x="258" y="143" fill="var(--ai-accent)">in-flight (~400c)</text>
+
+      <!-- L2 -->
+      <rect x="158" y="154" width="28" height="20" rx="4" fill="var(--ai-accent)"/>
+      <text x="172" y="168" fill="#fff" font-weight="700">L2</text>
+      <rect x="188" y="154" width="172" height="20" rx="4" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)"/>
+      <text x="274" y="168" fill="var(--ai-accent)">in-flight (~400c)</text>
+
+      <!-- L3 -->
+      <rect x="174" y="179" width="28" height="20" rx="4" fill="var(--ai-accent)"/>
+      <text x="188" y="193" fill="#fff" font-weight="700">L3</text>
+      <rect x="204" y="179" width="172" height="20" rx="4" fill="var(--ai-accent-bg)" stroke="var(--ai-accent)"/>
+      <text x="290" y="193" fill="var(--ai-accent)">in-flight (~400c)</text>
+
+      <!-- Burst compute -->
+      <rect x="382" y="104" width="106" height="95" rx="6" fill="rgba(5,150,105,0.16)" stroke="var(--ai-ok)" stroke-width="1.4"/>
+      <text x="435" y="146" fill="var(--ai-ok)" font-weight="700">连续 FADD × 4</text>
+      <text x="435" y="164" fill="var(--ai-text-secondary)" font-size="9.5">+ 仅 1 次循环跳转</text>
+    </g>
+
+    <!-- Right annotation -->
+    <g font-size="11" fill="var(--ai-text-primary)">
+      <text x="502" y="142" font-weight="700" fill="var(--ai-ok)">4 笔 HBM 等待几乎完全重叠</text>
+      <text x="502" y="162" font-size="10.5" fill="var(--ai-text-secondary)">搬运 4 倍数据，耗时却接近 1 趟；</text>
+      <text x="502" y="180" font-size="10.5" fill="var(--ai-text-secondary)">同时把 for 循环开销压到 1/4。</text>
+    </g>
+  </svg>
+</div>
+
+
+<blockquote>
+<p>辨析：为什么 GEMM 常见 <code>BLOCK_SIZE = 64~256</code>，而 1D <code>sum</code> 常选 <code>1024~4096</code>？因为 GEMM 是二维 Tile，边长 <code>128 × 64</code> 实际是 8192 个元素；1D <code>sum</code> 只有一维，<code>BLOCK_SIZE = 128</code> 就是实打实的 128 个元素，两者量级完全不同。</p>
+</blockquote>
+<h3 id="3-num-warps-跷跷板与-dtype-边界"><a href="#3-num-warps-跷跷板与-dtype-边界" class="headerlink" title="3. num_warps 跷跷板与 dtype 边界"></a>3. <code>num_warps</code> 跷跷板与 <code>dtype</code> 边界</h3><ul>
+<li><strong><code>num_warps</code> 调大</strong>（如 <code>4 → 8</code>，128 → 256 线程）：配合大 <code>BLOCK_SIZE</code>（2048&#x2F;4096）把单线程寄存器压力砍半，保住不溢出并维持 Occupancy。</li>
+<li><strong><code>num_warps</code> 过大</strong>（如 <code>BLOCK_SIZE = 128</code> 却配 <code>num_warps = 8</code>）：256 线程里 128 个全程空转，白白占掉 SM 的 Warp 并发槽位（A100 上限 64 Warp&#x2F;SM），把单 SM 可驻留的有效 Block 数直接砍半，且 <code>tl.sum</code> 跨 8 Warp 归约多一层同步开销。</li>
+</ul>
+<p>因为硬件容量和总线位宽按字节算，而 <code>BLOCK_SIZE</code> 按元素个数算，不同 <code>dtype</code> 对优化的影响可以干净地划成两张账：</p>
+<table>
+<thead>
+<tr>
+<th align="left">类别</th>
+<th align="left">受 <code>dtype</code> 影响（字节账）</th>
+<th align="left">不受 <code>dtype</code> 影响（结构账）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><strong>访存与带宽</strong></td>
+<td align="left">128-bit 宽加载满载门槛（128 线程齐射 1 条：<code>fp32</code> 需 512、<code>fp16</code> 需 1024、<code>fp8</code> 需 2048）</td>
+<td align="left">合并访存原则（<code>stride_xn == 1</code>）与 <code>int64</code> 防偏移溢出</td>
+</tr>
+<tr>
+<td align="left"><strong>片上容量</strong></td>
+<td align="left"><code>val</code> 读入缓冲与 SRAM 占用（同样 <code>4096 / nw8</code>，<code>fp16</code> 每线程发 2 条 load 占 8 寄存器，<code>fp32</code> 翻倍为 4 条 load 占 16 寄存器）</td>
+<td align="left">SM 的 64 Warp&#x2F;SM 线程槽位配额与线程空转判定</td>
+</tr>
+<tr>
+<td align="left"><strong>执行与调度</strong></td>
+<td align="left">精度保护（<code>fp16/bf16/fp8</code> 需转 <code>fp32</code> 累加）与计算通路切换（如 Tensor Core）</td>
+<td align="left">宏观并行路由（大 <code>M</code> 单阶段 vs 小 <code>M</code> 两阶段）、Grid vs <code>for</code> 骨架、循环外单次 <code>tl.sum</code></td>
+</tr>
+</tbody></table>
+<h2 id="五、总结：-triton-autotune-到底-tune-了什么"><a href="#五、总结：-triton-autotune-到底-tune-了什么" class="headerlink" title="五、总结：@triton.autotune 到底 tune 了什么"></a>五、总结：<code>@triton.autotune</code> 到底 tune 了什么</h2><p>把第四节的硬件账本落回代码，给第二节的单阶段 <code>sum_last_dim_kernel</code> 挂上 <code>@triton.autotune</code>：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-meta">@triton.autotune(<span class="hljs-params"></span></span><br><span class="hljs-params"><span class="hljs-meta">    configs=[</span></span><br><span class="hljs-params"><span class="hljs-meta">        triton.Config(<span class="hljs-params">&#123;<span class="hljs-string">&quot;BLOCK_SIZE&quot;</span>: <span class="hljs-number">256</span>&#125;, num_warps=<span class="hljs-number">2</span></span>),</span></span><br><span class="hljs-params"><span class="hljs-meta">        triton.Config(<span class="hljs-params">&#123;<span class="hljs-string">&quot;BLOCK_SIZE&quot;</span>: <span class="hljs-number">512</span>&#125;, num_warps=<span class="hljs-number">4</span></span>),</span></span><br><span class="hljs-params"><span class="hljs-meta">        triton.Config(<span class="hljs-params">&#123;<span class="hljs-string">&quot;BLOCK_SIZE&quot;</span>: <span class="hljs-number">1024</span>&#125;, num_warps=<span class="hljs-number">4</span></span>),</span></span><br><span class="hljs-params"><span class="hljs-meta">        triton.Config(<span class="hljs-params">&#123;<span class="hljs-string">&quot;BLOCK_SIZE&quot;</span>: <span class="hljs-number">2048</span>&#125;, num_warps=<span class="hljs-number">8</span></span>),</span></span><br><span class="hljs-params"><span class="hljs-meta">        triton.Config(<span class="hljs-params">&#123;<span class="hljs-string">&quot;BLOCK_SIZE&quot;</span>: <span class="hljs-number">4096</span>&#125;, num_warps=<span class="hljs-number">8</span></span>),</span></span><br><span class="hljs-params"><span class="hljs-meta">    ],</span></span><br><span class="hljs-params"><span class="hljs-meta">    key=[<span class="hljs-string">&quot;N&quot;</span>],</span></span><br><span class="hljs-params"><span class="hljs-meta"></span>)</span><br><span class="hljs-meta">@triton.jit</span><br><span class="hljs-keyword">def</span> <span class="hljs-title function_">sum_last_dim_kernel</span>(<span class="hljs-params"></span><br><span class="hljs-params">    x_ptr, out_ptr, N,</span><br><span class="hljs-params">    stride_xm, stride_xn, stride_out,</span><br><span class="hljs-params">    BLOCK_SIZE: tl.constexpr,</span><br><span class="hljs-params"></span>):<br>    ...  <span class="hljs-comment"># Kernel 体与第二节完全一致</span><br></code></pre></td></tr></table></figure>
+
+<blockquote>
+<p>注：挂上 <code>@triton.autotune</code> 且 <code>configs</code> 已包含 <code>BLOCK_SIZE</code> 后，Wrapper 调用时不能再手动传入 <code>BLOCK_SIZE=...</code>，否则会触发重复参数报错。</p>
+</blockquote>
+<h3 id="1-三根核心旋钮的权衡账本"><a href="#1-三根核心旋钮的权衡账本" class="headerlink" title="1. 三根核心旋钮的权衡账本"></a>1. 三根核心旋钮的权衡账本</h3><p>一句话概括 Triton 调优的底层分工：<strong><code>BLOCK_SIZE</code> 划数据，<code>num_warps</code> 划物理线程，<code>num_stages</code> 划软件流水预取深度。</strong></p>
+<table>
+<thead>
+<tr>
+<th align="left">旋钮</th>
+<th align="left">控制什么</th>
+<th align="left">调大的收益</th>
+<th align="left">调大的代价</th>
+<th align="left">在 <code>sum</code> 中的权重</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><code>BLOCK_SIZE</code></td>
+<td align="left">单趟搬运的元素个数</td>
+<td align="left">吃满 128-bit 宽加载、拉高单线程 ILP、减少 <code>for</code> 循环次数</td>
+<td align="left">单线程寄存器暴涨（Spilling）、单 SM 驻留 Block 数下降（Occupancy 跌）</td>
+<td align="left">核心</td>
+</tr>
+<tr>
+<td align="left"><code>num_warps</code></td>
+<td align="left">单块物理线程数（<code>32 × n</code>）</td>
+<td align="left">摊薄大 <code>BLOCK_SIZE</code> 的单线程寄存器占用</td>
+<td align="left"><code>BLOCK_SIZE</code> 小时线程空转白占 SM Warp 槽位、增加块内归约同步开销</td>
+<td align="left">核心（与 <code>BLOCK_SIZE</code> 联动）</td>
+</tr>
+<tr>
+<td align="left"><code>num_stages</code></td>
+<td align="left"><code>for</code> 循环异步预取级数</td>
+<td align="left">让“算第 <code>t</code> 趟”与“搬第 <code>t+1</code> 趟”重叠隐藏访存延迟</td>
+<td align="left">每多一级多占一份片上缓冲（SRAM&#x2F;寄存器），易压低 Occupancy</td>
+<td align="left">计算重的 GEMM 极关键，纯 <code>sum</code> 收益较弱</td>
+</tr>
+</tbody></table>
+<div class="note note-info">
+            <p><strong>补充：<code>num_stages</code> 是怎么挂钩 <code>for</code> 循环生效的？</strong></p><p>它直接作用于 Kernel 里自己写的 <code>for</code> 循环（没有循环则无处生效），本质是编译器自动做一次多缓冲软件流水线改写。</p><p>原始循环等价于 <code>num_stages = 1</code>（每趟串行等数据回来再算）：</p><figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-keyword">for</span> t <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">0</span>, T):<br>    buf = load(t); wait(buf); acc += compute(buf)<br></code></pre></td></tr></table></figure><p>设为 <code>num_stages = 3</code> 后（全局配在 <code>triton.Config</code>，或对单个循环用 <code>tl.range(..., num_stages=3)</code>），编译器会开辟 3 份环形片上缓冲 <code>buf[0..2]</code>，自动改写成：</p><figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-comment"># 1. Prologue：进循环前先预发前 2 趟异步搬运，不等结果</span><br>async_load(t=<span class="hljs-number">0</span> -&gt; buf[<span class="hljs-number">0</span>])<br>async_load(t=<span class="hljs-number">1</span> -&gt; buf[<span class="hljs-number">1</span>])<br><br><span class="hljs-comment"># 2. 主循环：消费第 t 趟的同时，后台提前搬第 t+2 趟</span><br><span class="hljs-keyword">for</span> t <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">0</span>, T):<br>    <span class="hljs-keyword">if</span> t + <span class="hljs-number">2</span> &lt; T:<br>        async_load(t + <span class="hljs-number">2</span> -&gt; buf[(t + <span class="hljs-number">2</span>) % <span class="hljs-number">3</span>])<br>    wait(buf[t % <span class="hljs-number">3</span>])<br>    acc += compute(buf[t % <span class="hljs-number">3</span>])<br></code></pre></td></tr></table></figure><p>级数越大，多趟搬运与计算重叠越深，但片上缓冲槽位也按级数倍增。</p>
+          </div>
+
+
+<div class="ai-widget" id="triton-sum-calc">
+  <div class="ai-widget-header">
+    <span class="ai-widget-badge">INTERACTIVE CALCULATOR</span>
+    <span class="ai-widget-title">1D Sum 调优账本实时测算（A100 SM 参考：65,536 Regs / 64 Warps / 32 Blocks）</span>
+  </div>
+  <div class="ai-widget-controls" style="grid-template-columns:repeat(3,minmax(0,1fr));">
+    <label class="ai-ctrl">
+      输入 dtype
+      <select id="ts-dtype">
+        <option value="2" selected>fp16 / bf16 (2 B)</option>
+        <option value="4">fp32 (4 B)</option>
+        <option value="1">fp8 (1 B)</option>
+      </select>
+    </label>
+    <label class="ai-ctrl">
+      BLOCK_SIZE（数据块）
+      <select id="ts-bs">
+        <option value="128">128</option>
+        <option value="256">256</option>
+        <option value="512">512</option>
+        <option value="1024" selected>1024</option>
+        <option value="2048">2048</option>
+        <option value="4096">4096</option>
+        <option value="8192">8192</option>
+      </select>
+    </label>
+    <label class="ai-ctrl">
+      num_warps（线程数）
+      <select id="ts-nw">
+        <option value="1">1 (32 threads)</option>
+        <option value="2">2 (64 threads)</option>
+        <option value="4" selected>4 (128 threads)</option>
+        <option value="8">8 (256 threads)</option>
+        <option value="16">16 (512 threads)</option>
+      </select>
+    </label>
+  </div>
+  <div class="ai-widget-metrics">
+    <div class="ai-metric-box">
+      <div class="ai-metric-label">每线程负载 &amp; 宽加载</div>
+      <div class="ai-metric-value" id="ts-m-load">8 elem / 1×128b</div>
+      <div class="ai-metric-sub" id="ts-m-load-sub">每线程搬运 16 B，刚好吃满 1 条 LDG.E.128</div>
+    </div>
+    <div class="ai-metric-box">
+      <div class="ai-metric-label">估算每线程寄存器</div>
+      <div class="ai-metric-value" id="ts-m-reg">40 / 255</div>
+      <div class="ai-metric-sub" id="ts-m-reg-sub">acc(fp32) + val 缓冲 + 寻址开销（对齐 8）</div>
+    </div>
+    <div class="ai-metric-box">
+      <div class="ai-metric-label">单 SM 驻留 &amp; Occupancy</div>
+      <div class="ai-metric-value" id="ts-m-occ">12 Blk · 75%</div>
+      <div class="ai-metric-sub" id="ts-m-occ-sub">受限于 SM 寄存器池（65,536）</div>
+    </div>
+  </div>
+  <div class="ai-bar-wrap">
+    <div class="ai-bar-caption">
+      <span id="ts-verdict-label">调优诊断</span>
+      <span id="ts-verdict-tag">均衡配置</span>
+    </div>
+    <div class="ai-bar-track">
+      <div class="ai-bar-seg" id="ts-occ-bar" style="width:75%;background:var(--ai-ok);"></div>
+    </div>
+    <div class="ai-metric-sub" id="ts-verdict-desc" style="margin-top:0.5rem;"></div>
+  </div>
+</div>
+<script>
+(function() {
+  var root = document.getElementById("triton-sum-calc");
+  if (!root) return;
+  var elDtype = document.getElementById("ts-dtype");
+  var elBs = document.getElementById("ts-bs");
+  var elNw = document.getElementById("ts-nw");
+
+  var mLoad = document.getElementById("ts-m-load");
+  var mLoadSub = document.getElementById("ts-m-load-sub");
+  var mReg = document.getElementById("ts-m-reg");
+  var mRegSub = document.getElementById("ts-m-reg-sub");
+  var mOcc = document.getElementById("ts-m-occ");
+  var mOccSub = document.getElementById("ts-m-occ-sub");
+  var vTag = document.getElementById("ts-verdict-tag");
+  var vBar = document.getElementById("ts-occ-bar");
+  var vDesc = document.getElementById("ts-verdict-desc");
+
+  function update() {
+    var bytes = Number(elDtype.value);
+    var bs = Number(elBs.value);
+    var nw = Number(elNw.value);
+    var threads = nw * 32;
+    var elems = bs / threads;
+    var perThreadBytes = elems * bytes;
+
+    // 1. Load width & ILP
+    if (elems < 1) {
+      var idle = threads - bs;
+      mLoad.textContent = elems.toFixed(2) + " elem（空转）";
+      mLoad.style.color = "var(--ai-danger)";
+      mLoadSub.textContent = idle + " 个线程全程闲置，白占 SM Warp 槽位";
+    } else {
+      var ldg128 = perThreadBytes / 16;
+      if (perThreadBytes < 16) {
+        mLoad.textContent = elems + " elem · " + (perThreadBytes * 8) + "-bit";
+        mLoad.style.color = "var(--ai-warn)";
+        mLoadSub.textContent = "单线程仅 " + perThreadBytes + " B，未吃满 128-bit 宽加载";
+      } else {
+        mLoad.textContent = elems + " elem · " + ldg128 + "×128b";
+        mLoad.style.color = "var(--ai-ok)";
+        mLoadSub.textContent = ldg128 === 1
+          ? "每线程 16 B，刚好吃满 1 条 LDG.E.128"
+          : "每线程 " + perThreadBytes + " B，连发 " + ldg128 + " 条宽加载吃 ILP";
+      }
+    }
+
+    // 2. Estimated registers per thread (acc fp32 + raw val + ptr/mask overhead)
+    var effElems = Math.max(1, Math.ceil(elems));
+    var accRegs = effElems;
+    var valRegs = Math.max(1, Math.ceil(effElems * (bytes / 4)));
+    var overhead = Math.ceil(effElems * 0.5) + 24;
+    var rawRegs = accRegs + valRegs + overhead;
+    var regsPerThread = Math.ceil(rawRegs / 8) * 8;
+    var spilled = rawRegs > 255;
+
+    if (spilled) {
+      mReg.textContent = "~" + rawRegs + " > 255";
+      mReg.style.color = "var(--ai-danger)";
+      mRegSub.textContent = "超出单线程 255 上限，触发 Register Spilling";
+    } else {
+      mReg.textContent = "~" + regsPerThread + " / 255";
+      mReg.style.color = regsPerThread >= 144 ? "var(--ai-warn)" : "var(--ai-text-primary)";
+      mRegSub.textContent = "acc " + accRegs + " + val " + valRegs + " + 寻址/掩码 ~" + overhead;
+    }
+
+    // 3. A100 SM Occupancy (65536 regs, 64 warps, 32 blocks)
+    var cappedRegs = Math.min(255, regsPerThread);
+    var blkByReg = Math.floor(65536 / (cappedRegs * threads));
+    var blkByWarp = Math.floor(64 / nw);
+    var blkByMax = 32;
+    var residentBlks = Math.max(1, Math.min(blkByReg, blkByWarp, blkByMax));
+    var occPct = Math.round(((residentBlks * nw) / 64) * 100);
+    var limiter = (blkByReg <= blkByWarp && blkByReg <= blkByMax)
+      ? "SM 寄存器池（65,536）"
+      : (blkByWarp <= blkByMax ? "SM Warp 槽位（64）" : "SM Block 上限（32）");
+
+    mOcc.textContent = residentBlks + " Blk · " + occPct + "%";
+    mOcc.style.color = occPct < 25 ? "var(--ai-danger)" : (occPct < 50 ? "var(--ai-warn)" : "var(--ai-ok)");
+    mOccSub.textContent = "瓶颈：" + limiter;
+
+    // 4. Overall verdict
+    var barColor = "var(--ai-ok)";
+    var tag = "均衡甜点";
+    var desc = "";
+    if (spilled) {
+      barColor = "var(--ai-danger)";
+      tag = "Spilling 风险";
+      desc = "单线程背的数据过多导致寄存器溢出到 Local Memory，建议调大 num_warps 或调小 BLOCK_SIZE。";
+    } else if (elems < 1) {
+      barColor = "var(--ai-danger)";
+      tag = "线程空转";
+      desc = "BLOCK_SIZE 小于线程数，大量线程全程闲置却白占 SM Warp 槽位，应同步调小 num_warps。";
+    } else if (occPct < 25) {
+      barColor = "var(--ai-warn)";
+      tag = "Occupancy 偏低";
+      desc = "虽未超过 255 溢出红线，但单线程寄存器偏高把 SM 驻留 Block 压到仅 " + residentBlks + " 个，抗 HBM 延迟能力弱。";
+    } else if (perThreadBytes < 16) {
+      barColor = "var(--ai-warn)";
+      tag = "宽加载未吃满";
+      desc = "单线程加载不足 16 B，长行场景下可调大 BLOCK_SIZE 吃满 128-bit 向量化与 ILP（短行 N ≤ BLOCK_SIZE 除外）。";
+    } else {
+      desc = "吃满 128-bit 宽加载" + (perThreadBytes >= 32 ? "且具备 " + (perThreadBytes / 16) + " 路 ILP" : "") + "，寄存器未溢出且 SM 驻留 " + residentBlks + " 个 Block（Occupancy " + occPct + "%），属于典型候选配置。";
+    }
+    vTag.textContent = tag;
+    vTag.style.color = barColor;
+    vBar.style.width = Math.min(100, occPct) + "%";
+    vBar.style.background = barColor;
+    vDesc.textContent = desc;
+  }
+
+  elDtype.addEventListener("change", update);
+  elBs.addEventListener("change", update);
+  elNw.addEventListener("change", update);
+  update();
+})();
+</script>
+
+
+<h3 id="2-key-N-为什么这样设？"><a href="#2-key-N-为什么这样设？" class="headerlink" title="2. key=[&quot;N&quot;] 为什么这样设？"></a>2. <code>key=[&quot;N&quot;]</code> 为什么这样设？</h3><ul>
+<li><strong>放 <code>N</code></strong>：行长决定单块循环趟数和最适合的 <code>BLOCK_SIZE</code>（比如 <code>N = 256</code> 没必要开 <code>BLOCK_SIZE = 4096</code>）。</li>
+<li><strong>不轻易放 <code>M</code></strong>：只要 <code>M</code> 够大喂满 SM，变化只影响总 Wave 数；把动态变化的 Batch&#x2F;SeqLen 放进 <code>key</code> 会导致线上反复重新测速，拖慢首调延迟。</li>
+<li><strong>不必手写 <code>dtype</code></strong>：Triton 的 <code>Autotuner</code> 会自动把张量 <code>dtype</code> 编入缓存键，不同精度天然隔离调优。</li>
+</ul>
+<h3 id="3-写-Memory-bound-算子配置空间的四条-Checklist"><a href="#3-写-Memory-bound-算子配置空间的四条-Checklist" class="headerlink" title="3. 写 Memory-bound 算子配置空间的四条 Checklist"></a>3. 写 Memory-bound 算子配置空间的四条 Checklist</h3><ol>
+<li><strong>先定宏观并行</strong>：<code>M</code> 远小于 SM 数且 <code>N</code> 大 → 先切两阶段（Split-N），不要指望单靠 <code>autotune</code> 救回空转的 SM。</li>
+<li><strong>按向量化门槛起跳</strong>：以“全 Block 每线程发满 1 条 <code>128-bit</code> load”为基准（<code>fp16</code> + <code>nw4</code> 即 <code>1024</code>），向上试到 2～4 倍吃 ILP，并随 <code>dtype</code> 字节宽度按比例缩放。</li>
+<li><strong><code>BLOCK_SIZE</code> 与 <code>num_warps</code> 同向联动</strong>：小块配小 <code>num_warps</code>（如 <code>256 / nw2</code>）防线程空转，大块配大 <code>num_warps</code>（如 <code>4096 / nw8</code>）保住寄存器与 SM 驻留数，避免无意义的极端组合。</li>
+<li><strong>规范验收</strong>：正确性务必用非 2 的幂次 + 超长行 + <code>bf16</code>&#x2F;<code>fp16</code> 对拍（逼出越界与精度 Bug）；性能测速用 <code>triton.testing.do_bench</code>（自动处理 Warmup、清 L2 Cache 与 CUDA 同步），不用 <code>time.time()</code>。</li>
+</ol>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E7%AE%97%E5%AD%90%E4%B8%8EGPU%E4%BD%93%E7%B3%BB/" class="category-chain-item">算子与GPU体系</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Triton/">#Triton</a>
+      
+        <a href="/tags/Autotune/">#Autotune</a>
+      
+        <a href="/tags/Reduction/">#Reduction</a>
+      
+        <a href="/tags/%E7%AE%97%E5%AD%90%E4%BC%98%E5%8C%96/">#算子优化</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>从一个 Sum Kernel 挖透 Triton 调优与 Autotune</div>
+      <div>https://rfvscj.github.io/2026/12/9c72b46fcead.html</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>rfvscj</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月19日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/11679b11995c.html" title="LLM 推理性能建模（一）：最简 PD 一体稳态 QPS 上界模型">
+                        <span class="hidden-mobile">LLM 推理性能建模（一）：最简 PD 一体稳态 QPS 上界模型</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+  
+</div>
+
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.0/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.18.2/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    window.tocbot.init(Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc));
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/4.3.1/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>
