@@ -23,7 +23,7 @@ Folder name under `source/_posts/` maps 1:1 to `categories`:
 1. `推理调度与引擎` *(Core Focus)*: Request state machines, Continuous Batching, Chunked Prefill, PagedAttention / RadixAttention KV Cache pools, prefix reuse, tiered offloading, Prefill-Decode (PD) disaggregation, KV-aware & SLO routing, Speculative Decoding scheduling, vLLM / SGLang / TensorRT-LLM / Mooncake / Dynamo internals.
    - Anchor: `现代LLM推理系统与调度架构全景.md` (pinned, includes hybrid Roofline & KV interactive sandbox).
 2. `算子与GPU体系`: GPU/DCU microarchitecture, memory hierarchy, CUDA / Triton / CuTe kernels, FlashAttention / FlashInfer / GroupGEMM, FP8/INT4 quantization kernels, CUDA Graph & CPU launch overhead elimination.
-   - Anchor: `CUDA教程-1-GPU架构与编程模型.md` .. `CUDA教程-5-经典算子阅读修改.md`.
+   - Anchor: `从一个Sum-Kernel挖透Triton调优与Autotune.md`.
 3. `分布式与集群系统`: TP / PP / EP (MoE expert parallelism) / DP-Attention, NVLink / PCIe / RDMA (IB / RoCEv2), NCCL / NVSHMEM, cross-node KV transfer engines, Kubernetes / Ray cluster scheduling & fault tolerance.
 4. `模型架构与演进`: Infra-centric analysis of model structures shifting compute/memory/communication bottlenecks — MHA/GQA/MLA, Linear/Hybrid Attention, MoE routing & load balance, Pre-LN/RMSNorm stability (`pre-ln-vs-post-ln.md`), long-context / Agent operational intensity.
 5. `工程效能与思考`: Nsight Systems/Compute profiling methodology, Roofline & Goodput benchmarking, Token TCO economics, architectural retrospectives, and durable engineering judgment.

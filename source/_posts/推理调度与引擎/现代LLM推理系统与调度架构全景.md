@@ -419,7 +419,7 @@ class TokenBudgetScheduler:
 
 - **异步流水线调度（Overlap Scheduling）**：当 GPU 正在执行第 $t$ 步的 Forward 时，CPU 提前基于预测状态编排第 $t+1$ 步的调度元数据并发起异步拷贝，只有遇到投机采样拒绝或动态 EOS 时才做轻量修正。
 - **持久化输入缓冲（Persistent Input Buffers）**：预分配固定显存地址的 `input_ids`、`positions`、`slot_mapping` 与 `block_tables`，每步仅做增量 Diff 更新而非重新构造 PyTorch Tensor。
-- **分段 CUDA Graph（Piecewise CUDA Graph）**：将除动态特性极强的某些自定义操作外的整条 Decode / 混合执行链路按预定义 Batch 分桶固化为静态硬件执行图，把数百次散碎 Kernel Launch 折叠为单次微秒级 Graph Launch（底层 GPU 执行细节可结合 [CUDA编程教程(1)：GPU架构与编程模型](CUDA教程-1-GPU架构与编程模型) 对照理解）。
+- **分段 CUDA Graph（Piecewise CUDA Graph）**：将除动态特性极强的某些自定义操作外的整条 Decode / 混合执行链路按预定义 Batch 分桶固化为静态硬件执行图，把数百次散碎 Kernel Launch 折叠为单次微秒级 Graph Launch。
 
 ---
 
