@@ -481,7 +481,7 @@ index:
 
     # 为空则按 hexo config.subtitle 显示
     # If empty, text based on `subtitle` in hexo config
-    text: "聚焦 AI Infra 系统架构 · 侧重 LLM 推理引擎调度、KV Cache 与分布式执行"
+    text: '<span class="slogan-motto">危楼轻语，寒枝勿栖</span><span class="slogan-sub">聚焦 AI Infra 系统架构 · 侧重 LLM 推理引擎调度、KV Cache 与分布式执行</span>'
 
     # 通过 API 接口作为首页副标题的内容，必须返回的是 JSON 格式，如果请求失败则按 text 字段显示，该功能必须先开启 typing 打字机功能
     # Subtitle of the homepage through the API, must be returned a JSON. If the request fails, it will be displayed in `text` value. This feature must first enable the typing animation
@@ -950,7 +950,7 @@ about:
   banner_mask_alpha: 0.44
   avatar: /img/myhead.png
   name: "叔莫少州令"
-  intro: "深耕 AI Infra 系统架构，专注 LLM 推理引擎调度、KV Cache 与 GPU/集群底层优化。"
+  intro: '<span class="about-motto">危楼轻语，寒枝勿栖</span><span class="about-tagline">深耕 AI Infra 系统架构，专注 LLM 推理引擎调度、KV Cache 与 GPU/集群底层优化。</span>'
   # 更多图标可从 https://hexo.fluid-dev.com/docs/icon/ 查找，`class` 代表图标的 css class，添加 `qrcode` 后，图标不再是链接而是悬浮二维码
   # More icons can be found from https://hexo.fluid-dev.com/docs/en/icon/  `class` is the css class of the icon. If adding `qrcode`, The icon is no longer a link, but a hovering QR code
   icons:
